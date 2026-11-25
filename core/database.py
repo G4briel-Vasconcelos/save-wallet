@@ -1,12 +1,24 @@
-import flet as ft
-from sqlalchemy.orm import sessionmaker
+from pathlib import Path
+
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base, sessionmaker
 
+# O banco fica sempre na raiz do projeto, não importa de onde o app for executado.
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "test_wallet.db"
 
-CONN = "sqlite:///app_save_wallet/data/save_wallet.db"
-
-engine = create_engine(CONN)
-Session = sessionmaker(bind=engine)
-session = Session()
+engine = create_engine(f"sqlite:///{DB_PATH.as_posix()}")
+SessionLocal = sessionmaker(bind=engine)
 Base = declarative_base()
+
+
+def init_db():
+    """Cria as tabelas que ainda não existem."""
+    # Importar aqui registra os modelos no Base (evita import circular).
+    from core import models  # noqa: F401
+
+    Base.metadata.create_all(engine)
+
+
+def criar_sessao():
+    return SessionLocal()

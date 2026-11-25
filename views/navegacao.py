@@ -1,0 +1,20 @@
+import flet as ft
+
+ROTAS = ["/", "/calendario", "/dividas", "/gastos", "/graficos"]
+
+
+def criar_barra_nav(page, indice_ativo=0):
+    def mudar_aba(e):
+        page.go(ROTAS[e.control.selected_index])
+
+    return ft.NavigationBar(
+        selected_index=indice_ativo,
+        destinations=[
+            ft.NavigationBarDestination(icon=ft.Icons.HOME, label="Home"),
+            ft.NavigationBarDestination(icon=ft.Icons.CALENDAR_MONTH, label="Calendario"),
+            ft.NavigationBarDestination(icon=ft.Icons.ADD, label="Nova Divida"),
+            ft.NavigationBarDestination(icon=ft.Icons.ACCOUNT_BALANCE_WALLET, label="Gastos"),
+            ft.NavigationBarDestination(icon=ft.Icons.INSERT_CHART_OUTLINED, label="Graficos"),
+        ],
+        on_change=mudar_aba,
+    )

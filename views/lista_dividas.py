@@ -1,32 +1,26 @@
 import flet as ft
+
+from components.components import Divida
 from core.models import Produto
-from componets.components import Divida
+from core.utils import formatar_moeda
+
 
 def lista_divida(page, session):
-    
-    divida_list = ft.ListView(
-    expand=True, 
-    spacing=10, 
-    padding=10
-    )
-
     divida_list = ft.ListView(expand=True, spacing=10, padding=10)
-    texto_total = ft.Text("Total: R$ 0.00", size=20)
-    
+
+    texto_total = ft.Text("Saldo atual: R$ 0,00", size=20, weight="bold")
+    texto_info = ft.Text("", size=12, color=ft.Colors.GREY_600)
+
+    # Guarda o filtro ativo para a lista continuar filtrada depois de marcar "Pago".
+    estado = {"filtro": None}
+
     def atualizar_total():
         saldo = Produto.calcular_saldo_atual(session)
-        texto_total.value = f"Total: R$ {saldo:.2f}".replace(",", "X").replace(".", ",").replace("x", ".")
-        texto_total.weight = "bold"
+        texto_total.value = f"Saldo atual: {formatar_moeda(saldo)}"
 
     def criar_card_divida(produto):
         return ft.Container(
-            content=Divida(
-                produto,
-                session,
-                carregar_dividas,
-                atualizar_total,
-                page
-            ),
+            content=Divida(produto, session, ao_alterar=recarregar),
             on_click=lambda _: page.go(f"/detalhes/{produto.id}"),
             ink=True,
             bgcolor=ft.Colors.WHITE,
@@ -35,44 +29,72 @@ def lista_divida(page, session):
             shadow=ft.BoxShadow(
                 blur_radius=10,
                 color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
-                offset=ft.Offset(0, 4)
+                offset=ft.Offset(0, 4),
             ),
         )
-    
-    def carregar_dados(filtro_query=None):
+
+    def carregar_dados(filtro=None):
+        estado["filtro"] = filtro
+
         divida_list.controls.clear()
         query = session.query(Produto)
 
-        if filtro_query is not None:
-            query = query.filter(filtro_query)
+        if filtro is not None:
+            query = query.filter(filtro)
 
-        for p in query.all():
+        produtos = query.order_by(Produto.data_vencimento.asc(), Produto.id.asc()).all()
+
+        for p in produtos:
             divida_list.controls.append(criar_card_divida(p))
-        
+
+        texto_info.value = f"{len(produtos)} transação(ões) na lista"
         atualizar_total()
         page.update()
 
-    def filtrar_pago(e): carregar_dados((Produto.tipo == "Despesa") & (Produto.pago == True))
-    def filtrar_nao_pago(e): carregar_dados((Produto.tipo == "Despesa") & (Produto.pago == False))
-    def filtrar_receitas(e): carregar_dados((Produto.tipo == "Receita"))
-    def carregar_dividas(e=None): carregar_dados()
+    def recarregar():
+        carregar_dados(estado["filtro"])
 
-    #BOTOES DE FILTRO
-    filtros_row = ft.Row([
-    ft.ElevatedButton("Quitado", on_click=filtrar_pago, bgcolor=ft.Colors.RED_ACCENT_700, color="white"),
-    ft.ElevatedButton("Pendente",on_click=filtrar_nao_pago, bgcolor=ft.Colors.RED_ACCENT_700, color="white"),
-    ft.ElevatedButton("Receitas", on_click=filtrar_receitas, bgcolor=ft.Colors.GREEN_ACCENT_700, color="white"),
-    ft.IconButton(icon=ft.Icons.REFRESH, on_click=carregar_dividas)
-    ], scroll=ft.ScrollMode.AUTO)
+    def filtrar_pago(e):
+        carregar_dados((Produto.tipo == "Despesa") & (Produto.pago.is_(True)))
 
-    layout = ft.Column([
-        texto_total,
-        filtros_row,
-        divida_list,
-    ], spacing=10, expand=True)
+    def filtrar_nao_pago(e):
+        carregar_dados((Produto.tipo == "Despesa") & (Produto.pago.is_(False)))
 
-    carregar_dividas()
+    def filtrar_receitas(e):
+        carregar_dados(Produto.tipo == "Receita")
+
+    def mostrar_todas(e=None):
+        carregar_dados()
+
+    filtros_row = ft.Row(
+        [
+            ft.ElevatedButton(
+                "Quitado", on_click=filtrar_pago,
+                bgcolor=ft.Colors.RED_ACCENT_700, color="white",
+            ),
+            ft.ElevatedButton(
+                "Pendente", on_click=filtrar_nao_pago,
+                bgcolor=ft.Colors.RED_ACCENT_700, color="white",
+            ),
+            ft.ElevatedButton(
+                "Receitas", on_click=filtrar_receitas,
+                bgcolor=ft.Colors.GREEN_ACCENT_700, color="white",
+            ),
+            ft.IconButton(
+                icon=ft.Icons.REFRESH,
+                tooltip="Mostrar todas",
+                on_click=mostrar_todas,
+            ),
+        ],
+        scroll=ft.ScrollMode.AUTO,
+    )
+
+    layout = ft.Column(
+        [texto_total, texto_info, filtros_row, divida_list],
+        spacing=10,
+        expand=True,
+    )
+
+    mostrar_todas()
 
     return layout
-
-

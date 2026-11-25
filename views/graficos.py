@@ -3,8 +3,16 @@ import flet_charts as fch
 import plotly.graph_objects as go
 
 from datetime import datetime
-from sqlalchemy import func
+from sqlalchemy import extract, func
+
 from core.models import Produto
+from core.utils import (
+    COR_CATEGORIA_PADRAO,
+    CORES_CATEGORIAS,
+    CORES_SUBCATEGORIAS,
+    SUBCATEGORIAS,
+    formatar_moeda,
+)
 
 
 MESES = {
@@ -21,42 +29,6 @@ MESES = {
     11: "Nov",
     12: "Dez",
 }
-
-
-SUBCATEGORIAS = [
-    "Essencial",
-    "Não Essencial",
-    "Investimentos",
-]
-
-
-CORES_SUBCATEGORIAS = {
-    "Essencial": "#EF4444",
-    "Não Essencial": "#F97316",
-    "Investimentos": "#22C55E",
-}
-
-
-CORES_CATEGORIAS = [
-    "#EF4444",
-    "#F97316",
-    "#FACC15",
-    "#22C55E",
-    "#06B6D4",
-    "#8B5CF6",
-    "#EC4899",
-    "#64748B",
-]
-
-
-def formatar_moeda(valor: float) -> str:
-    """
-    Formata número float para moeda brasileira.
-    Exemplo:
-    1234.5 -> R$ 1.234,50
-    """
-
-    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def criar_card_resumo(titulo: str, valor: str, cor: str, icone):
@@ -207,11 +179,11 @@ def mostrar_graficos(page: ft.Page, session):
         """
 
         resultado = session.query(
-            func.strftime("%Y", Produto.data_vencimento)
+            extract("year", Produto.data_vencimento)
         ).filter(
             Produto.data_vencimento.isnot(None)
         ).distinct().order_by(
-            func.strftime("%Y", Produto.data_vencimento).desc()
+            extract("year", Produto.data_vencimento).desc()
         ).all()
 
         anos = []
@@ -227,25 +199,6 @@ def mostrar_graficos(page: ft.Page, session):
 
         return anos
 
-    def buscar_transacoes_do_ano():
-        """
-        Busca todas as transações do ano selecionado.
-        """
-
-        return session.query(Produto).filter(
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"])
-        ).all()
-
-    def buscar_despesas_do_ano():
-        """
-        Busca somente despesas do ano selecionado.
-        """
-
-        return session.query(Produto).filter(
-            Produto.tipo == "Despesa",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
-        ).all()
-
     def buscar_gastos_por_mes_e_subcategoria():
         """
         Agrupa gastos por mês e subcategoria.
@@ -258,12 +211,12 @@ def mostrar_graficos(page: ft.Page, session):
         """
 
         resultado = session.query(
-            func.strftime("%m", Produto.data_vencimento).label("mes"),
+            extract("month", Produto.data_vencimento).label("mes"),
             Produto.sub_categoria,
             func.sum(Produto.preco).label("total"),
         ).filter(
             Produto.tipo == "Despesa",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
+            extract("year", Produto.data_vencimento) == estado["ano"],
         ).group_by(
             "mes",
             Produto.sub_categoria,
@@ -290,15 +243,13 @@ def mostrar_graficos(page: ft.Page, session):
         Agrupa despesas do mês selecionado por categoria.
         """
 
-        mes_formatado = f"{estado['mes']:02d}"
-
         resultado = session.query(
             Produto.categoria,
             func.sum(Produto.preco).label("total"),
         ).filter(
             Produto.tipo == "Despesa",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
-            func.strftime("%m", Produto.data_vencimento) == mes_formatado,
+            extract("year", Produto.data_vencimento) == estado["ano"],
+            extract("month", Produto.data_vencimento) == estado["mes"],
         ).group_by(
             Produto.categoria
         ).all()
@@ -315,12 +266,10 @@ def mostrar_graficos(page: ft.Page, session):
         Se uma categoria estiver selecionada, filtra também por categoria.
         """
 
-        mes_formatado = f"{estado['mes']:02d}"
-
         query = session.query(Produto).filter(
             Produto.tipo == "Despesa",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
-            func.strftime("%m", Produto.data_vencimento) == mes_formatado,
+            extract("year", Produto.data_vencimento) == estado["ano"],
+            extract("month", Produto.data_vencimento) == estado["mes"],
         )
 
         if estado["categoria"]:
@@ -337,22 +286,20 @@ def mostrar_graficos(page: ft.Page, session):
         Calcula os dados principais do mês selecionado.
         """
 
-        mes_formatado = f"{estado['mes']:02d}"
-
         despesas = session.query(
             func.sum(Produto.preco)
         ).filter(
             Produto.tipo == "Despesa",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
-            func.strftime("%m", Produto.data_vencimento) == mes_formatado,
+            extract("year", Produto.data_vencimento) == estado["ano"],
+            extract("month", Produto.data_vencimento) == estado["mes"],
         ).scalar() or 0
 
         receitas = session.query(
             func.sum(Produto.preco)
         ).filter(
             Produto.tipo == "Receita",
-            func.strftime("%Y", Produto.data_vencimento) == str(estado["ano"]),
-            func.strftime("%m", Produto.data_vencimento) == mes_formatado,
+            extract("year", Produto.data_vencimento) == estado["ano"],
+            extract("month", Produto.data_vencimento) == estado["mes"],
         ).scalar() or 0
 
         despesas_absolutas = abs(despesas)
@@ -659,7 +606,10 @@ def mostrar_graficos(page: ft.Page, session):
                     values=list(dados.values()),
                     hole=0.62,
                     marker=dict(
-                        colors=CORES_CATEGORIAS,
+                        colors=[
+                            CORES_CATEGORIAS.get(nome, COR_CATEGORIA_PADRAO)
+                            for nome in dados.keys()
+                        ],
                         line=dict(color="#111827", width=6),
                     
                     ),

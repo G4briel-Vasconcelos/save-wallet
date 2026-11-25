@@ -1,177 +1,117 @@
-import flet as ft
 import traceback
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from core.models import Base, Produto 
+
+import flet as ft
+
+from core.database import criar_sessao, init_db
+from views.add_dividas import dividas_view
+from views.calendario import agenda
+from views.detalhes_divida import detalhes_view
+from views.graficos import mostrar_graficos
 from views.home import home_view
 from views.lista_dividas import lista_divida
-from views.add_dividas import dividas_view
-from views.graficos import mostrar_graficos
-from views.calendario import agenda
- 
-# 1. Configura o Banco de Dados
-engine = create_engine("sqlite:///test_wallet.db")
-Base.metadata.create_all(engine)
-Session = sessionmaker(bind=engine)
-session = Session()
+from views.navegacao import criar_barra_nav
+
+# Banco de dados (configuração única em core/database.py)
+init_db()
+session = criar_sessao()
+
+
+def criar_view(page, rota, titulo, conteudo, indice_nav, com_padding=True):
+    """Monta uma tela padrão: barra superior vermelha + conteúdo + barra de navegação."""
+    if com_padding:
+        conteudo = ft.Container(padding=8.5, content=conteudo, expand=True)
+
+    return ft.View(
+        route=rota,
+        padding=0,
+        controls=[
+            ft.AppBar(
+                title=ft.Text(titulo, weight="bold"),
+                center_title=True,
+                bgcolor=ft.Colors.RED_ACCENT_700,
+                color="white",
+            ),
+            conteudo,
+        ],
+        navigation_bar=criar_barra_nav(page, indice_nav),
+    )
+
+
+def construir_view(page, rota):
+    """Devolve a tela da rota, ou None se a rota não existir."""
+    if rota == "/":
+        return ft.View(
+            route="/",
+            controls=[home_view(page, session)],
+            navigation_bar=criar_barra_nav(page, 0),
+            vertical_alignment=ft.MainAxisAlignment.START,
+            padding=0,
+        )
+
+    if rota == "/calendario":
+        return criar_view(page, rota, "CALENDARIO", agenda(page), 1, com_padding=False)
+
+    if rota == "/dividas":
+        return criar_view(page, rota, "Nova Transação", dividas_view(page, session), 2)
+
+    if rota == "/gastos":
+        return criar_view(page, rota, "Gastos", lista_divida(page, session), 3)
+
+    if rota == "/graficos":
+        return criar_view(page, rota, "GRÁFICOS", mostrar_graficos(page, session), 4, com_padding=False)
+
+    if rota.startswith("/detalhes/"):
+        try:
+            produto_id = int(rota.split("/")[2])
+        except (IndexError, ValueError):
+            return None
+        return detalhes_view(page, session, produto_id)
+
+    return None
+
 
 def main(page: ft.Page):
     page.title = "Save Wallet"
-    page.window_width = 450
-    page.window_height = 650
+    page.window.width = 450
+    page.window.height = 650
     page.theme_mode = ft.ThemeMode.LIGHT
-    
-
 
     def route_change(e):
-        print(f"EVENTO DE ROTA DISPARADO! Rota nova: {page.route}")
         try:
             page.views.clear()
+            # Evita acumular DatePickers/BottomSheets das telas anteriores.
+            page.overlay.clear()
 
+            view = construir_view(page, page.route)
 
-            # ABRIR TELA HOME
-            if page.route == "/":
-                print("Entrou no IF da Home")
-                
-                conteudo_home, barra_nav = home_view(page, session, 0)
+            if view is None:
+                # Rota desconhecida ou transação que não existe mais.
+                destino = "/gastos" if page.route.startswith("/detalhes/") else "/"
+                page.go(destino)
+                return
 
-                page.views.append(
-                    ft.View(
-                        route= "/",
-                        controls= [conteudo_home],
-                        navigation_bar=barra_nav,
-                        vertical_alignment=ft.MainAxisAlignment.START,
-                        padding=0
-                    )
-                )
-
-            # ABRIR CALENDARIO
-            elif page.route == "/calendario":
-                print("ENTROU NO ELIF DE CALENDARIO")
-                conteudo_home, barra_nav = home_view(page, session, 1)
-
-                page.views.append(
-                    ft.View(
-                        route= "/calendario",
-                        padding=0,
-                        controls=[
-                            ft.AppBar(
-                                title=ft.Text("CALENDARIO", weight="bold"),
-                                center_title=True,
-                                bgcolor=ft.Colors.RED_ACCENT_700,
-                                color= "white"
-                            ),
-                            agenda(page)
-                        ],
-                        navigation_bar = barra_nav
-                    )
-                )
-            
-
-            # ABRIR TELA ADICIONAR DIVIDAS
-            elif page.route == "/dividas":
-                print("ENTROU NO ELIF DE DIVIDAS!")
-
-                conteudo_home, barra_nav = home_view(page, session, 2)
-                
-                page.views.append(
-                        ft.View(
-                            route= "/dividas",
-                            padding=0,
-                            controls=[
-                                ft.AppBar(
-                                    title=ft.Text("Nova Transação", weight="bold"),
-                                    center_title=True,
-                                    bgcolor=ft.Colors.RED_ACCENT_700,
-                                    color="White"
-                                ),
-                                ft.Container(
-                                    padding=8.5,
-                                    content= dividas_view(page, session),
-                                    expand=True
-                                )
-                        ],
-                        navigation_bar = barra_nav
-                    )
-                )
-
-            # ABRIR TELA DE GASTOS
-            elif page.route == "/gastos":
-                print("ENTROU NO ELIF DE GASTOS!")
-                
-                conteudo_home, barra_nav = home_view(page, session, 3)
-
-                page.views.append(
-                    ft.View(
-                        route= "/gastos",
-                        padding=0,
-                        controls=[
-                            ft.AppBar(
-                                title= ft.Text("Gastos", weight="bold"),
-                                center_title=True,
-                                bgcolor=ft.Colors.RED_ACCENT_700,
-                                color="White"
-                            ),
-                            ft.Container(
-                                padding=8.5,
-                                content= lista_divida(page, session),
-                                expand=True
-                            )
-                        ],
-                        navigation_bar = barra_nav
-                    )
-                )
-
-
-            # ABRIR TELA DE GRAFICOS
-            elif page.route == "/graficos":
-                print("ENTROU NO ELIF DE GASTOS")
-
-                conteudo_home, barra_nav = home_view(page, session, 4)
-
-                page.views.append(
-                    ft.View(
-                        route="/graficos",
-                        padding=0,
-                        controls=[
-                            ft.AppBar(
-                                title= ft.Text("GRÁFICOS", weight="bold"),
-                                center_title=True,
-                                bgcolor=ft.Colors.RED_ACCENT_700,
-                                color="white"
-                            ),
-                            mostrar_graficos(page, session)
-                        ],
-                        navigation_bar = barra_nav
-                    )
-                )
-            elif page.route.startswith("/detalhes/"):
-                print(f"ENTROU NO ELIF DETALHES! ROTA: {page.route}")
-
-                produto_id = page.route.split("/")[2]
-
-                from views.detalhes_divida import detalhes_view
-                view_detalhes = detalhes_view(page, session, produto_id)
-                page.views.append(view_detalhes)
-
+            page.views.append(view)
             page.update()
-            
-        except Exception as ex:
-            print("\n=== erro fatal detectado===")
+
+        except Exception:
+            session.rollback()
+            print("\n=== erro ao abrir a tela ===")
             traceback.print_exc()
-            print("==============\n")
+            print("============================\n")
 
     def view_pop(view):
-        page.views.pop()
-        top_view = page.views[-1]
-        page.go(top_view.route)
+        if len(page.views) > 1:
+            page.views.pop()
+            page.go(page.views[-1].route)
+        else:
+            page.go("/")
 
     page.on_route_change = route_change
     page.on_view_pop = view_pop
-    
+
     page.route = "/"
     route_change(None)
-    page.update()
+
 
 if __name__ == "__main__":
     ft.run(main)
