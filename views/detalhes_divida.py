@@ -21,17 +21,17 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
         f"Status: {'Pago' if produto.pago else 'Pendente'}", size=16, weight="w500"
     )
 
-    def excluir_registro(e):
+    async def excluir_registro(e):
         try:
             session.delete(produto)
             session.commit()
         except Exception:
             session.rollback()
             raise
-        page.go("/gastos")
+        await page.push_route("/gastos")
 
-    def voltar(e):
-        page.go("/gastos")
+    async def voltar(e):
+        await page.push_route("/gastos")
 
     def alterar_pago(e):
         produto.pago = e.control.value
@@ -85,8 +85,8 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
 
     botao_excluir = ft.Row(
         [
-            ft.ElevatedButton(
-                "Excluir Transação",
+            ft.Button(
+                content="Excluir Transação",
                 icon=ft.Icons.DELETE,
                 bgcolor=ft.Colors.RED_ACCENT_700,
                 color="white",
@@ -107,15 +107,13 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
     return ft.View(
         route=f"/detalhes/{produto_id}",
         padding=0,
-        controls=[
-            ft.AppBar(
-                title=ft.Text("Detalhes", weight="bold", color="white"),
-                bgcolor=ft.Colors.RED_ACCENT_700,
-                center_title=True,
-                leading=ft.IconButton(
-                    ft.Icons.ARROW_BACK, icon_color="white", on_click=voltar
-                ),
+        appbar=ft.AppBar(
+            title=ft.Text("Detalhes", weight="bold", color="white"),
+            bgcolor=ft.Colors.RED_ACCENT_700,
+            center_title=True,
+            leading=ft.IconButton(
+                ft.Icons.ARROW_BACK, icon_color="white", on_click=voltar
             ),
-            ft.Container(content=layout_principal, padding=30, expand=True),
-        ],
+        ),
+        controls=[ft.Container(content=layout_principal, padding=30, expand=True)],
     )

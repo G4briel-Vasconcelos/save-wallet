@@ -28,9 +28,7 @@ def dividas_view(page, session):
     pago_selecionado = {"valor": False}
 
     def avisar(mensagem, cor=None):
-        page.snack_bar = ft.SnackBar(ft.Text(mensagem), bgcolor=cor)
-        page.snack_bar.open = True
-        page.update()
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
 
     container_icone = ft.Container(
         content=ft.Icon(ICONE_PADRAO, size=30),
@@ -72,12 +70,9 @@ def dividas_view(page, session):
         page.update()
 
     date_picker = ft.DatePicker(on_change=pegar_data)
-    # O main.py limpa o overlay a cada troca de tela, então não acumula.
-    page.overlay.append(date_picker)
 
     def abrir_calendario(e):
-        date_picker.open = True
-        page.update()
+        page.show_dialog(date_picker)
 
     botao_data = estilizar_campo(
         "Data",
@@ -135,11 +130,10 @@ def dividas_view(page, session):
     )
 
     def fechar_gaveta(e):
-        gaveta_categorias.open = False
-        page.update()
+        page.pop_dialog()
 
     gaveta_categorias = ft.BottomSheet(
-        ft.Container(
+        content=ft.Container(
             height=450,
             padding=20,
             bgcolor=ft.Colors.RED_ACCENT_700,
@@ -162,8 +156,8 @@ def dividas_view(page, session):
                     ),
                     ft.Divider(color="white24"),
                     check_pago_gaveta,
-                    ft.ElevatedButton(
-                        "Confirmar",
+                    ft.Button(
+                        content="Confirmar",
                         bgcolor=ft.Colors.WHITE,
                         color="redaccent700",
                         expand=True,
@@ -177,11 +171,8 @@ def dividas_view(page, session):
         )
     )
 
-    page.overlay.append(gaveta_categorias)
-
     def abrir_categorias(e):
-        gaveta_categorias.open = True
-        gaveta_categorias.update()
+        page.show_dialog(gaveta_categorias)
 
     container_icone.on_click = abrir_categorias
 
@@ -220,7 +211,7 @@ def dividas_view(page, session):
     repetir_divida = estilizar_campo("Repetir", container_repetir_conteudo)
 
     # ---------------- TIPO (DESPESA / RECEITA) ----------------
-    btn_salvar = ft.ElevatedButton(
+    btn_salvar = ft.Button(
         on_click=lambda e: add_divida(e),
         content=ft.Text("Salvar", color="white"),
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
@@ -246,16 +237,16 @@ def dividas_view(page, session):
 
         page.update()
 
-    btn_despesa = ft.ElevatedButton(
-        "Despesa",
+    btn_despesa = ft.Button(
+        content="Despesa",
         data="Despesa",
         on_click=selecionar_tipo,
         style=ft.ButtonStyle(bgcolor=ft.Colors.RED_ACCENT_700, color=ft.Colors.WHITE),
         expand=True,
     )
 
-    btn_receita = ft.ElevatedButton(
-        "Receita",
+    btn_receita = ft.Button(
+        content="Receita",
         data="Receita",
         on_click=selecionar_tipo,
         style=ft.ButtonStyle(bgcolor=ft.Colors.BLACK_12, color=ft.Colors.WHITE),

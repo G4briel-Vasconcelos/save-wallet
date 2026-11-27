@@ -24,15 +24,13 @@ def criar_view(page, rota, titulo, conteudo, indice_nav, com_padding=True):
     return ft.View(
         route=rota,
         padding=0,
-        controls=[
-            ft.AppBar(
-                title=ft.Text(titulo, weight="bold"),
-                center_title=True,
-                bgcolor=ft.Colors.RED_ACCENT_700,
-                color="white",
-            ),
-            conteudo,
-        ],
+        appbar=ft.AppBar(
+            title=ft.Text(titulo, weight="bold"),
+            center_title=True,
+            bgcolor=ft.Colors.RED_ACCENT_700,
+            color="white",
+        ),
+        controls=[conteudo],
         navigation_bar=criar_barra_nav(page, indice_nav),
     )
 
@@ -70,24 +68,22 @@ def construir_view(page, rota):
     return None
 
 
-def main(page: ft.Page):
+async def main(page: ft.Page):
     page.title = "Save Wallet"
     page.window.width = 450
     page.window.height = 650
     page.theme_mode = ft.ThemeMode.LIGHT
 
-    def route_change(e):
+    async def route_change(e):
         try:
             page.views.clear()
-            # Evita acumular DatePickers/BottomSheets das telas anteriores.
-            page.overlay.clear()
 
             view = construir_view(page, page.route)
 
             if view is None:
                 # Rota desconhecida ou transação que não existe mais.
                 destino = "/gastos" if page.route.startswith("/detalhes/") else "/"
-                page.go(destino)
+                await page.push_route(destino)
                 return
 
             page.views.append(view)
@@ -99,18 +95,18 @@ def main(page: ft.Page):
             traceback.print_exc()
             print("============================\n")
 
-    def view_pop(view):
+    async def view_pop(e):
         if len(page.views) > 1:
             page.views.pop()
-            page.go(page.views[-1].route)
+            await page.push_route(page.views[-1].route)
         else:
-            page.go("/")
+            await page.push_route("/")
 
     page.on_route_change = route_change
     page.on_view_pop = view_pop
 
     page.route = "/"
-    route_change(None)
+    await route_change(None)
 
 
 if __name__ == "__main__":

@@ -4,8 +4,8 @@ ROTAS = ["/", "/calendario", "/dividas", "/gastos", "/graficos"]
 
 
 def criar_barra_nav(page, indice_ativo=0):
-    def mudar_aba(e):
-        page.go(ROTAS[e.control.selected_index])
+    async def mudar_aba(e):
+        await page.push_route(ROTAS[e.control.selected_index])
 
     return ft.NavigationBar(
         selected_index=indice_ativo,

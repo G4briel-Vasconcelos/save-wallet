@@ -1,6 +1,6 @@
 import flet as ft
 
-from components.components import Divida
+from components.components import criar_divida
 from core.models import Produto
 from core.utils import formatar_moeda
 
@@ -19,9 +19,12 @@ def lista_divida(page, session):
         texto_total.value = f"Saldo atual: {formatar_moeda(saldo)}"
 
     def criar_card_divida(produto):
+        async def abrir_detalhes(e):
+            await page.push_route(f"/detalhes/{produto.id}")
+
         return ft.Container(
-            content=Divida(produto, session, ao_alterar=recarregar),
-            on_click=lambda _: page.go(f"/detalhes/{produto.id}"),
+            content=criar_divida(produto, session, ao_alterar=recarregar),
+            on_click=abrir_detalhes,
             ink=True,
             bgcolor=ft.Colors.WHITE,
             padding=20,
@@ -68,16 +71,16 @@ def lista_divida(page, session):
 
     filtros_row = ft.Row(
         [
-            ft.ElevatedButton(
-                "Quitado", on_click=filtrar_pago,
+            ft.Button(
+                content="Quitado", on_click=filtrar_pago,
                 bgcolor=ft.Colors.RED_ACCENT_700, color="white",
             ),
-            ft.ElevatedButton(
-                "Pendente", on_click=filtrar_nao_pago,
+            ft.Button(
+                content="Pendente", on_click=filtrar_nao_pago,
                 bgcolor=ft.Colors.RED_ACCENT_700, color="white",
             ),
-            ft.ElevatedButton(
-                "Receitas", on_click=filtrar_receitas,
+            ft.Button(
+                content="Receitas", on_click=filtrar_receitas,
                 bgcolor=ft.Colors.GREEN_ACCENT_700, color="white",
             ),
             ft.IconButton(

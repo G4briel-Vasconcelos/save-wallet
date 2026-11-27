@@ -7,6 +7,9 @@ from core.utils import CORES_SUBCATEGORIAS, SUBCATEGORIAS, formatar_moeda
 def home_view(page, session):
     saldo = Produto.calcular_saldo_atual(session)
 
+    async def abrir_extrato(e):
+        await page.push_route("/gastos")
+
     def criar_legenda(cor, texto):
         return ft.Row(
             [
@@ -50,7 +53,7 @@ def home_view(page, session):
                                             color="white",
                                             weight="bold",
                                         ),
-                                        on_click=lambda _: page.go("/gastos"),
+                                        on_click=abrir_extrato,
                                     ),
                                 ],
                                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
