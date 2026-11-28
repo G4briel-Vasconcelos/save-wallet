@@ -1,3 +1,5 @@
+from datetime import date
+
 import flet as ft
 from sqlalchemy import Boolean, Column, Date, Float, Integer, String, event, func
 
@@ -5,6 +7,24 @@ from core.database import Base
 
 TIPO_DESPESA = "Despesa"
 TIPO_RECEITA = "Receita"
+
+ICONES_CATEGORIAS = {
+    # despesas
+    "alimentação": ft.Icons.RESTAURANT,
+    "transporte": ft.Icons.DIRECTIONS_CAR,
+    "casa": ft.Icons.HOME,
+    "saúde": ft.Icons.MEDICAL_SERVICES,
+    "educação": ft.Icons.SCHOOL,
+    "lazer": ft.Icons.AIRPLANEMODE_ACTIVE,
+    # receitas
+    "salário": ft.Icons.PAYMENTS,
+    "renda extra": ft.Icons.ATTACH_MONEY,
+}
+
+
+def icone_da_categoria(categoria):
+    """Devolve o ícone da categoria (ou um ponto de interrogação se não existir)."""
+    return ICONES_CATEGORIAS.get((categoria or "").strip().lower(), ft.Icons.HELP_OUTLINE)
 
 
 class Produto(Base):
@@ -25,9 +45,14 @@ class Produto(Base):
 
     @classmethod
     def calcular_saldo_atual(cls, session):
-        """Receitas contam sempre; despesas só depois de pagas."""
+        """
+        Receitas contam a partir da data de recebimento (as futuras ainda não
+        entraram no saldo); despesas só contam depois de pagas.
+        """
+        hoje = date.today()
         total = session.query(func.sum(cls.preco)).filter(
-            (cls.tipo == TIPO_RECEITA) | (cls.pago.is_(True))
+            ((cls.tipo == TIPO_RECEITA) & (cls.data_vencimento <= hoje))
+            | ((cls.tipo == TIPO_DESPESA) & (cls.pago.is_(True)))
         ).scalar()
         return total or 0.0
 
@@ -56,18 +81,7 @@ class Produto(Base):
 
     @property
     def icone_nome(self):
-        categoria_limpa = self.categoria.lower() if self.categoria else ""
-
-        mapeamento = {
-            "alimentação": ft.Icons.RESTAURANT,
-            "transporte": ft.Icons.DIRECTIONS_CAR,
-            "casa": ft.Icons.HOME,
-            "saúde": ft.Icons.MEDICAL_SERVICES,
-            "educação": ft.Icons.SCHOOL,
-            "lazer": ft.Icons.AIRPLANEMODE_ACTIVE,
-        }
-
-        return mapeamento.get(categoria_limpa, ft.Icons.HELP_OUTLINE)
+        return icone_da_categoria(self.categoria)
 
     @property
     def icone_cor(self):

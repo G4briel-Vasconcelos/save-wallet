@@ -49,13 +49,21 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
         else "Sem data"
     )
 
-    detalhes = [
-        ft.Text(f"Categoria: {produto.categoria}", size=16, weight="w500"),
-        ft.Text(f"Prioridade: {produto.sub_categoria}", size=16, weight="w500"),
-        ft.Text(f"Tipo: {produto.tipo}", size=16, weight="w500"),
-        texto_status,
-        ft.Text(f"Vencimento: {data_texto}", size=16, weight="w500"),
-    ]
+    rotulo_data = "Vencimento" if produto.eh_despesa else "Recebimento"
+
+    detalhes = [ft.Text(f"Categoria: {produto.categoria}", size=16, weight="w500")]
+
+    if produto.sub_categoria:
+        detalhes.append(
+            ft.Text(f"Prioridade: {produto.sub_categoria}", size=16, weight="w500")
+        )
+
+    detalhes.append(ft.Text(f"Tipo: {produto.tipo}", size=16, weight="w500"))
+
+    if produto.eh_despesa:
+        detalhes.append(texto_status)
+
+    detalhes.append(ft.Text(f"{rotulo_data}: {data_texto}", size=16, weight="w500"))
 
     if produto.eh_despesa:
         detalhes.append(

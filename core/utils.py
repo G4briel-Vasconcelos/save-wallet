@@ -26,6 +26,9 @@ def converter_valor(texto: str) -> float:
     return float(texto)
 
 
+CATEGORIAS_DESPESA = ["Alimentação", "Transporte", "Casa", "Saúde", "Educação", "Lazer"]
+CATEGORIAS_RECEITA = ["Salário", "Renda extra"]
+
 # Cores usadas em TODAS as telas (home, gráficos...), para ficarem iguais.
 SUBCATEGORIAS = ["Essencial", "Não Essencial", "Investimentos"]
 

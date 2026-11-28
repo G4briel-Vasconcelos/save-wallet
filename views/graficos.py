@@ -1,6 +1,7 @@
+import math
+
 import flet as ft
 import flet_charts as fch
-import plotly.graph_objects as go
 
 from datetime import datetime
 from sqlalchemy import extract, func
@@ -29,6 +30,39 @@ MESES = {
     11: "Nov",
     12: "Dez",
 }
+
+
+def formatar_compacto(valor: float) -> str:
+    """1500 -> 1,5k | 250 -> 250 (rótulos curtos do eixo Y)."""
+    if valor >= 1000:
+        return f"{valor / 1000:.1f}k".replace(".", ",")
+    return f"{valor:.0f}"
+
+
+def teto_agradavel(valor: float) -> float:
+    """Arredonda o topo do gráfico para um número 'redondo' divisível por 4."""
+    if valor <= 0:
+        return 100
+
+    magnitude = 10 ** math.floor(math.log10(valor))
+
+    for fator in (1, 2, 4, 8, 10):
+        if valor <= fator * magnitude:
+            return fator * magnitude
+
+    return 10 * magnitude
+
+
+def criar_legenda(cor: str, texto: str):
+    """Bolinha colorida + nome (legenda feita com controles do Flet)."""
+    return ft.Row(
+        controls=[
+            ft.Container(width=10, height=10, bgcolor=cor, border_radius=5),
+            ft.Text(texto, size=12, color=ft.Colors.WHITE_70, weight="w500"),
+        ],
+        spacing=6,
+        tight=True,
+    )
 
 
 def criar_card_resumo(titulo: str, valor: str, cor: str, icone):
@@ -115,7 +149,6 @@ def mostrar_graficos(page: ft.Page, session):
     )
 
     grafico_evolucao_container = ft.Container(
-        height=360,
         padding=15,
         border_radius=24,
         bgcolor="#111827",
@@ -127,7 +160,6 @@ def mostrar_graficos(page: ft.Page, session):
     )
 
     grafico_categoria_container = ft.Container(
-        height=340,
         padding=15,
         border_radius=24,
         bgcolor="#111827",
@@ -348,10 +380,12 @@ def mostrar_graficos(page: ft.Page, session):
         estado["mes"] = numero_mes
         estado["categoria"] = None
 
+        dados_categoria = buscar_gastos_por_categoria_no_mes()
+
         renderizar_resumo()
         renderizar_filtros_meses()
-        renderizar_grafico_categoria()
-        renderizar_filtros_categorias()
+        renderizar_grafico_categoria(dados_categoria)
+        renderizar_filtros_categorias(dados_categoria)
         renderizar_lista_transacoes()
 
         page.update()
@@ -453,14 +487,15 @@ def mostrar_graficos(page: ft.Page, session):
                 )
             )
 
-    def renderizar_filtros_categorias():
+    def renderizar_filtros_categorias(dados=None):
         """
         Renderiza as categorias existentes no mês selecionado.
         """
 
         filtros_categorias.controls.clear()
 
-        dados = buscar_gastos_por_categoria_no_mes()
+        if dados is None:
+            dados = buscar_gastos_por_categoria_no_mes()
 
         filtros_categorias.controls.append(
             criar_chip(
@@ -483,99 +518,179 @@ def mostrar_graficos(page: ft.Page, session):
 
     def renderizar_grafico_evolucao():
         """
-        Renderiza gráfico de área empilhada por subcategoria.
+        Barras empilhadas: gasto de cada mês dividido por prioridade.
+        Título e legenda são controles do Flet, fora do gráfico, então
+        nunca ficam um em cima do outro.
         """
 
         dados = buscar_gastos_por_mes_e_subcategoria()
-        nomes_meses = [MESES[numero] for numero in range(1, 13)]
 
-        fig = go.Figure()
+        titulo = ft.Text(
+            f"Evolução dos gastos em {estado['ano']}",
+            size=18,
+            weight="bold",
+            color="white",
+        )
 
-        for subcategoria in SUBCATEGORIAS:
-            valores = [
-                dados.get(mes, {}).get(subcategoria, 0)
-                for mes in range(1, 13)
+        legenda = ft.Row(
+            controls=[
+                criar_legenda(CORES_SUBCATEGORIAS[nome], nome)
+                for nome in SUBCATEGORIAS
+            ],
+            wrap=True,
+            spacing=16,
+            run_spacing=6,
+        )
+
+        totais = {
+            mes: sum(dados.get(mes, {}).values())
+            for mes in range(1, 13)
+        }
+        maior_total = max(totais.values())
+
+        if maior_total <= 0:
+            grafico_evolucao_container.content = ft.Column(
+                controls=[
+                    titulo,
+                    ft.Container(
+                        height=160,
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.Text(
+                            "Nenhum gasto encontrado neste ano.",
+                            color=ft.Colors.WHITE_54,
+                            size=14,
+                        ),
+                    ),
+                ],
+                spacing=12,
+            )
+            return
+
+        topo = teto_agradavel(maior_total * 1.05)
+
+        grupos = []
+
+        for mes in range(1, 13):
+            gastos_do_mes = dados.get(mes, {})
+
+            # Primeiro as prioridades conhecidas, depois qualquer outra.
+            ordem = list(SUBCATEGORIAS) + [
+                sub for sub in gastos_do_mes if sub not in SUBCATEGORIAS
             ]
 
-            fig.add_trace(
-                go.Scatter(
-                    x=nomes_meses,
-                    y=valores,
-                    mode="lines",
-                    name=subcategoria,
-                    stackgroup="one",
-                    line=dict(
-                        width=3,
-                        color=CORES_SUBCATEGORIAS.get(subcategoria, "#64748B"),
-                        shape="spline",
-                    ),
-                    fillcolor=CORES_SUBCATEGORIAS.get(subcategoria, "#64748B"),
-                    hovertemplate=(
-                        f"<b>{subcategoria}</b><br>"
-                        "Mês: %{x}<br>"
-                        "Total: R$ %{y:.2f}"
-                        "<extra></extra>"
-                    ),
+            acumulado = 0.0
+            fatias = []
+            linhas_tooltip = [MESES[mes]]
+
+            for sub in ordem:
+                valor = gastos_do_mes.get(sub, 0)
+
+                if valor <= 0:
+                    continue
+
+                fatias.append(
+                    fch.BarChartRodStackItem(
+                        from_y=acumulado,
+                        to_y=acumulado + valor,
+                        color=CORES_SUBCATEGORIAS.get(sub, COR_CATEGORIA_PADRAO),
+                    )
+                )
+                linhas_tooltip.append(f"{sub}: {formatar_moeda(valor)}")
+                acumulado += valor
+
+            if acumulado > 0:
+                linhas_tooltip.append(f"Total: {formatar_moeda(acumulado)}")
+
+            grupos.append(
+                fch.BarChartGroup(
+                    x=mes - 1,
+                    rods=[
+                        fch.BarChartRod(
+                            from_y=0,
+                            to_y=acumulado,
+                            width=14,
+                            color=CORES_SUBCATEGORIAS["Essencial"],
+                            border_radius=4,
+                            stack_items=fatias,
+                            tooltip=fch.BarChartRodTooltip("\n".join(linhas_tooltip)),
+                        )
+                    ],
                 )
             )
 
-        fig.update_layout(
-            height=520,
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=10, r=10, t=40, b=10),
-            font=dict(
-                family="Arial Bold",
-                color="white",
-                size=24,
-            ),
-            title=dict(
-                text=f"Evolução dos gastos em {estado['ano']}",
-                font=dict(size=30, color="white"),
-            ),
-            xaxis=dict(
-                showgrid=False,
-                zeroline=False,
-                color="rgba(255,255,255,0.65)",
-            ),
-            yaxis=dict(
-                showgrid=True,
-                gridcolor="rgba(255,255,255,0.08)",
-                zeroline=False,
-                color="rgba(255,255,255,0.65)",
-            ),
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1,
-                font=dict(color="white"),
-            ),
-            hoverlabel=dict(
-                bgcolor="#111827",
-                font_size=13,
-                font_color="white",
-            ),
-        )
+        passos = 4
 
-        grafico_evolucao_container.content = fch.PlotlyChart(
-            figure=fig,
+        grafico = fch.BarChart(
+            groups=grupos,
+            min_y=0,
+            max_y=topo,
+            interactive=True,
             expand=True,
+            horizontal_grid_lines=fch.ChartGridLines(
+                color=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
+                width=1,
+            ),
+            tooltip=fch.BarChartTooltip(
+                bgcolor="#1F2937",
+                border_radius=ft.BorderRadius.all(10),
+            ),
+            left_axis=fch.ChartAxis(
+                label_size=40,
+                labels=[
+                    fch.ChartAxisLabel(
+                        value=topo * i / passos,
+                        label=ft.Text(
+                            formatar_compacto(topo * i / passos),
+                            size=10,
+                            color=ft.Colors.WHITE_54,
+                        ),
+                    )
+                    for i in range(passos + 1)
+                ],
+            ),
+            bottom_axis=fch.ChartAxis(
+                label_size=26,
+                labels=[
+                    fch.ChartAxisLabel(
+                        value=numero - 1,
+                        label=ft.Text(
+                            nome,
+                            size=10,
+                            color=ft.Colors.WHITE_54,
+                        ),
+                    )
+                    for numero, nome in MESES.items()
+                ],
+            ),
+            right_axis=fch.ChartAxis(show_labels=False),
+            top_axis=fch.ChartAxis(show_labels=False),
         )
 
-    def renderizar_grafico_categoria():
+        grafico_evolucao_container.content = ft.Column(
+            controls=[
+                titulo,
+                legenda,
+                ft.Container(content=grafico, height=260),
+            ],
+            spacing=12,
+        )
+
+    def renderizar_grafico_categoria(dados=None):
         """
-        Renderiza gráfico donut por categoria do mês selecionado.
+        Rosca (donut) com os gastos do mês por categoria,
+        mais uma legenda com valor de cada categoria.
         """
 
-        dados = buscar_gastos_por_categoria_no_mes()
+        if dados is None:
+            dados = buscar_gastos_por_categoria_no_mes()
+
         nome_mes = MESES[estado["mes"]]
 
         titulo_categoria.value = f"Categorias em {nome_mes}/{estado['ano']}"
 
         if not dados:
             grafico_categoria_container.content = ft.Container(
+                height=200,
                 alignment=ft.Alignment.CENTER,
                 content=ft.Column(
                     controls=[
@@ -599,67 +714,77 @@ def mostrar_graficos(page: ft.Page, session):
 
         total_mes = sum(dados.values())
 
-        fig = go.Figure(
-            data=[
-                go.Pie(
-                    labels=list(dados.keys()),
-                    values=list(dados.values()),
-                    hole=0.62,
-                    marker=dict(
-                        colors=[
-                            CORES_CATEGORIAS.get(nome, COR_CATEGORIA_PADRAO)
-                            for nome in dados.keys()
-                        ],
-                        line=dict(color="#111827", width=6),
-                    
-                    ),
-                    textinfo="percent",
-                    textposition="outside",
-                    automargin=True,
-                    hovertemplate=(
-                        "<b>%{label}</b><br>"
-                        "Total: R$ %{value:.2f}<br>"
-                        "Percentual: %{percent}"
-                        "<extra></extra>"
-                    ),
-                )
-            ]
-        )
+        secoes = []
+        linhas_legenda = []
 
-        fig.update_layout(
-            height=480,
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            margin=dict(l=40, r=40, t=10, b=10),
-            uniformtext=dict(
-                minsize=14,
-                mode="hide"
-                ),
-            font=dict(
-                family="Arial Bold",
-                color="white",
-                size=18,
-            ),
-            showlegend=False,
-            annotations=[
-                dict(
-                    text=formatar_moeda(total_mes),
-                    x=0.5,
-                    y=0.5,
-                    font=dict(size=26, color="white" ),
-                    showarrow=False,
-                )
-            ],
-            hoverlabel=dict(
-                bgcolor="#111827",
-                font_size=13,
-                font_color="white",
-            ),
-        )
+        for nome, valor in dados.items():
+            cor = CORES_CATEGORIAS.get(nome, COR_CATEGORIA_PADRAO)
+            percentual = valor / total_mes * 100
 
-        grafico_categoria_container.content = fch.PlotlyChart(
-            figure=fig,
+            secoes.append(
+                fch.PieChartSection(
+                    value=valor,
+                    # Fatias muito pequenas ficam sem texto para não embolar.
+                    title=f"{percentual:.0f}%" if percentual >= 7 else "",
+                    title_style=ft.TextStyle(
+                        size=12,
+                        weight=ft.FontWeight.BOLD,
+                        color=ft.Colors.WHITE,
+                    ),
+                    color=cor,
+                    radius=38,
+                )
+            )
+
+            linhas_legenda.append(
+                ft.Row(
+                    controls=[
+                        criar_legenda(cor, nome),
+                        ft.Text(
+                            formatar_moeda(valor),
+                            size=12,
+                            color="white",
+                            weight="bold",
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+            )
+
+        donut = fch.PieChart(
+            sections=secoes,
+            sections_space=2,
+            center_space_radius=62,
             expand=True,
+        )
+
+        grafico_categoria_container.content = ft.Column(
+            controls=[
+                ft.Container(content=donut, height=200),
+                ft.Row(
+                    controls=[
+                        ft.Text(
+                            "Total do mês",
+                            size=13,
+                            color=ft.Colors.WHITE_54,
+                            weight="bold",
+                        ),
+                        ft.Text(
+                            formatar_moeda(total_mes),
+                            size=16,
+                            color="white",
+                            weight="w800",
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
+                ft.Divider(
+                    height=1,
+                    color=ft.Colors.with_opacity(0.1, ft.Colors.WHITE),
+                ),
+                ft.Column(controls=linhas_legenda, spacing=8),
+            ],
+            spacing=12,
         )
 
     def renderizar_lista_transacoes():
@@ -766,11 +891,13 @@ def mostrar_graficos(page: ft.Page, session):
         Renderiza a tela completa.
         """
 
+        dados_categoria = buscar_gastos_por_categoria_no_mes()
+
         renderizar_resumo()
         renderizar_filtros_meses()
         renderizar_grafico_evolucao()
-        renderizar_grafico_categoria()
-        renderizar_filtros_categorias()
+        renderizar_grafico_categoria(dados_categoria)
+        renderizar_filtros_categorias(dados_categoria)
         renderizar_lista_transacoes()
 
     # ============================================================
