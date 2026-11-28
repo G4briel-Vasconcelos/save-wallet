@@ -6,6 +6,7 @@ from core.database import criar_sessao, init_db
 from views.add_dividas import dividas_view
 from views.calendario import agenda
 from views.detalhes_divida import detalhes_view
+from views.editar_divida import editar_view
 from views.graficos import mostrar_graficos
 from views.home import home_view
 from views.lista_dividas import lista_divida
@@ -65,6 +66,13 @@ def construir_view(page, rota):
             return None
         return detalhes_view(page, session, produto_id)
 
+    if rota.startswith("/editar/"):
+        try:
+            produto_id = int(rota.split("/")[2])
+        except (IndexError, ValueError):
+            return None
+        return editar_view(page, session, produto_id)
+
     return None
 
 
@@ -82,7 +90,7 @@ async def main(page: ft.Page):
 
             if view is None:
                 # Rota desconhecida ou transação que não existe mais.
-                destino = "/gastos" if page.route.startswith("/detalhes/") else "/"
+                destino = "/gastos" if page.route.startswith(("/detalhes/", "/editar/")) else "/"
                 await page.push_route(destino)
                 return
 

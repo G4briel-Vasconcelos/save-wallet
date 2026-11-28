@@ -23,7 +23,7 @@ def lista_divida(page, session):
             await page.push_route(f"/detalhes/{produto.id}")
 
         return ft.Container(
-            content=criar_divida(produto, session, ao_alterar=recarregar),
+            content=criar_divida(produto),
             on_click=abrir_detalhes,
             ink=True,
             bgcolor=ft.Colors.WHITE,
@@ -53,9 +53,6 @@ def lista_divida(page, session):
         texto_info.value = f"{len(produtos)} transação(ões) na lista"
         atualizar_total()
         page.update()
-
-    def recarregar():
-        carregar_dados(estado["filtro"])
 
     def filtrar_pago(e):
         carregar_dados((Produto.tipo == "Despesa") & (Produto.pago.is_(True)))

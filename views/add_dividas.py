@@ -72,13 +72,15 @@ def dividas_view(page, session):
     titulo_data = ft.Text(
         "Data de vencimento", size=18, color=ft.Colors.BLACK, weight="bold", expand=True
     )
-    texto_data = ft.Text("Selecione", size=13)
+    texto_data = ft.Text("", size=16, weight="bold")
+    icone_data = ft.Icon(ft.Icons.CALENDAR_MONTH, size=30)
 
     def pegar_data(e):
         if date_picker.value is None:
             return
         data_selecionada["valor"] = date_picker.value
         texto_data.value = date_picker.value.strftime("%d/%m/%Y")
+        container_data.content = texto_data  # troca o ícone pela data escolhida
         page.update()
 
     date_picker = ft.DatePicker(on_change=pegar_data)
@@ -86,17 +88,17 @@ def dividas_view(page, session):
     def abrir_calendario(e):
         page.show_dialog(date_picker)
 
-    botao_data = estilizar_campo(
-        titulo_data,
-        ft.Row(
-            [
-                texto_data,
-                ft.IconButton(icon=ft.Icons.CALENDAR_MONTH, on_click=abrir_calendario),
-            ],
-            alignment=ft.MainAxisAlignment.CENTER,
-            spacing=0,
-        ),
+    # Começa só com o ícone; depois de escolher, mostra só a data.
+    # Clicar em qualquer um dos dois abre o calendário de novo.
+    container_data = ft.Container(
+        content=icone_data,
+        on_click=abrir_calendario,
+        border_radius=5,
+        padding=10,
+        ink=True,
     )
+
+    botao_data = estilizar_campo(titulo_data, container_data)
 
     # ---------------- CATEGORIA ----------------
     def selecionar_categoria_icon(e):
@@ -236,8 +238,12 @@ def dividas_view(page, session):
 
     sempre = {"valor": False}  # True = gasto/receita fixa (repete por 12 meses)
 
+    # Mostra só a opção atual ("Não" ou "Sim"); clicar alterna para a outra.
+    texto_sempre = ft.Text("Não", size=16, weight="bold")
+
     def alternar_sempre(e):
-        sempre["valor"] = list(e.control.selected)[0] == "Sim"
+        sempre["valor"] = not sempre["valor"]
+        texto_sempre.value = "Sim" if sempre["valor"] else "Não"
 
         if sempre["valor"]:
             # Gasto fixo não é parcelado: volta as parcelas para 1.
@@ -246,19 +252,17 @@ def dividas_view(page, session):
 
         page.update()
 
-    seletor_sempre = ft.SegmentedButton(
-        selected=["Não"],
-        allow_multiple_selection=False,
-        on_change=alternar_sempre,
-        segments=[
-            ft.Segment(value="Não", label=ft.Text("Não", weight="bold")),
-            ft.Segment(value="Sim", label=ft.Text("Sim", weight="bold")),
-        ],
+    container_sempre = ft.Container(
+        content=texto_sempre,
+        on_click=alternar_sempre,
+        border_radius=5,
+        padding=10,
+        ink=True,
     )
 
     def zerar_sempre():
         sempre["valor"] = False
-        seletor_sempre.selected = ["Não"]
+        texto_sempre.value = "Não"
 
     container_repetir_conteudo = ft.Container(
         content=botao_repetir_icone,
@@ -273,7 +277,7 @@ def dividas_view(page, session):
     titulo_sempre = ft.Text(
         "Gasto fixo", size=18, color=ft.Colors.BLACK, weight="bold", expand=True
     )
-    box_sempre = estilizar_campo(titulo_sempre, seletor_sempre)
+    box_sempre = estilizar_campo(titulo_sempre, container_sempre)
 
     # ---------------- TIPO (DESPESA / RECEITA) ----------------
     btn_salvar = ft.Button(
@@ -454,7 +458,7 @@ def dividas_view(page, session):
         input_nome.value = ""
         input_valor.value = ""
         data_selecionada["valor"] = None
-        texto_data.value = "Selecione"
+        container_data.content = icone_data  # volta para o ícone do calendário
         campo_parcelas.value = "1"
         zerar_sempre()
         container_repetir_conteudo.content = botao_repetir_icone

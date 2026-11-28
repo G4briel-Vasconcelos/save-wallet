@@ -30,6 +30,9 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
             raise
         await page.push_route("/gastos")
 
+    async def alterar_registro(e):
+        await page.push_route(f"/editar/{produto.id}")
+
     async def voltar(e):
         await page.push_route("/gastos")
 
@@ -91,8 +94,18 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
         spacing=10,
     )
 
-    botao_excluir = ft.Row(
+    # Amarelo = alterar; vermelho = excluir
+    botoes = ft.Column(
         [
+            ft.Button(
+                content="Alterar Transação",
+                icon=ft.Icons.EDIT,
+                bgcolor=ft.Colors.AMBER_700,
+                color=ft.Colors.BLACK,
+                on_click=alterar_registro,
+                height=50,
+                width=250,
+            ),
             ft.Button(
                 content="Excluir Transação",
                 icon=ft.Icons.DELETE,
@@ -101,13 +114,14 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
                 on_click=excluir_registro,
                 height=50,
                 width=250,
-            )
+            ),
         ],
-        alignment=ft.MainAxisAlignment.CENTER,
+        spacing=10,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
 
     layout_principal = ft.Column(
-        [conteudo_topo, ft.Container(expand=True), botao_excluir],
+        [conteudo_topo, ft.Container(expand=True), botoes],
         expand=True,
         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
