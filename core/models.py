@@ -1,12 +1,8 @@
-from datetime import date
-
 import flet as ft
-from sqlalchemy import Boolean, Column, Date, Float, Integer, String, event, func
+from sqlalchemy import Boolean, Column, Date, Float, Integer, String, event
 
 from core.database import Base
-
-TIPO_DESPESA = "Despesa"
-TIPO_RECEITA = "Receita"
+from core.utils import TIPO_DESPESA, TIPO_RECEITA  # noqa: F401 (reexportados)
 
 ICONES_CATEGORIAS = {
     # despesas
@@ -46,38 +42,12 @@ class Produto(Base):
     @classmethod
     def calcular_saldo_atual(cls, session):
         """
-        Receitas contam a partir da data de recebimento (as futuras ainda não
-        entraram no saldo); despesas só contam depois de pagas.
+        Mantido por compatibilidade. A regra vive em core/financeiro.py,
+        que é a fonte única dos números do app.
         """
-        hoje = date.today()
-        total = session.query(func.sum(cls.preco)).filter(
-            ((cls.tipo == TIPO_RECEITA) & (cls.data_vencimento <= hoje))
-            | ((cls.tipo == TIPO_DESPESA) & (cls.pago.is_(True)))
-        ).scalar()
-        return total or 0.0
+        from core import financeiro
 
-    @classmethod
-    def saldo_pago(cls, session):
-        resultado = session.query(func.sum(cls.preco)).filter(
-            cls.pago.is_(True),
-            cls.tipo == TIPO_DESPESA,
-        ).scalar()
-        return resultado or 0.0
-
-    @classmethod
-    def saldo_nao_pago(cls, session):
-        resultado = session.query(func.sum(cls.preco)).filter(
-            cls.pago.is_(False),
-            cls.tipo == TIPO_DESPESA,
-        ).scalar()
-        return resultado or 0.0
-
-    @classmethod
-    def saldo_receitas(cls, session):
-        resultado = session.query(func.sum(cls.preco)).filter(
-            cls.tipo == TIPO_RECEITA
-        ).scalar()
-        return resultado or 0.0
+        return float(financeiro.saldo_em_caixa(session))
 
     @property
     def icone_nome(self):

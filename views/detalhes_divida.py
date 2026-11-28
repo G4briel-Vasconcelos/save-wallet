@@ -21,12 +21,16 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
         f"Status: {'Pago' if produto.pago else 'Pendente'}", size=16, weight="w500"
     )
 
+    def avisar_erro(mensagem):
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=ft.Colors.RED))
+
     async def excluir_registro(e):
         try:
             session.delete(produto)
             session.commit()
         except Exception:
             session.rollback()
+            avisar_erro("Não foi possível excluir. Tente novamente.")
             raise
         await page.push_route("/gastos")
 
@@ -42,6 +46,9 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
             session.commit()
         except Exception:
             session.rollback()
+            e.control.value = not e.control.value  # desfaz a chave na tela
+            avisar_erro("Não foi possível atualizar o pagamento. Tente novamente.")
+            page.update()
             raise
         texto_status.value = f"Status: {'Pago' if produto.pago else 'Pendente'}"
         page.update()

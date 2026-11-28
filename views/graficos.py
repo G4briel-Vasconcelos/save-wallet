@@ -4,8 +4,9 @@ import flet as ft
 import flet_charts as fch
 
 from datetime import datetime
-from sqlalchemy import extract, func
+from sqlalchemy import extract
 
+from core import financeiro
 from core.models import Produto
 from core.utils import (
     COR_CATEGORIA_PADRAO,
@@ -233,75 +234,43 @@ def mostrar_graficos(page: ft.Page, session):
 
     def buscar_gastos_por_mes_e_subcategoria():
         """
-        Agrupa gastos por mês e subcategoria.
+        Gastos previstos do ano por mês e prioridade.
+        {1: {"Essencial": 1200.0, "Não Essencial": 400.0}, 2: {...}}
 
-        Retorno:
-        {
-            1: {"Essencial": 1200, "Não Essencial": 400},
-            2: {"Investimentos": 300}
-        }
+        As somas são feitas em Decimal no core/financeiro.py; só aqui,
+        na hora de desenhar o gráfico, os valores viram float.
         """
 
-        resultado = session.query(
-            extract("month", Produto.data_vencimento).label("mes"),
-            Produto.sub_categoria,
-            func.sum(Produto.preco).label("total"),
-        ).filter(
-            Produto.tipo == "Despesa",
-            extract("year", Produto.data_vencimento) == estado["ano"],
-        ).group_by(
-            "mes",
-            Produto.sub_categoria,
-        ).all()
+        dados = financeiro.despesas_por_mes_e_subcategoria(session, estado["ano"])
 
-        dados = {}
-
-        for mes_texto, sub_categoria, total in resultado:
-            if not mes_texto:
-                continue
-
-            mes = int(mes_texto)
-            sub = sub_categoria or "Sem subcategoria"
-
-            if mes not in dados:
-                dados[mes] = {}
-
-            dados[mes][sub] = abs(total or 0)
-
-        return dados
+        return {
+            mes: {sub: float(total) for sub, total in por_sub.items()}
+            for mes, por_sub in dados.items()
+        }
 
     def buscar_gastos_por_categoria_no_mes():
         """
-        Agrupa despesas do mês selecionado por categoria.
+        Despesas previstas do mês selecionado por categoria (maior primeiro).
         """
 
-        resultado = session.query(
-            Produto.categoria,
-            func.sum(Produto.preco).label("total"),
-        ).filter(
-            Produto.tipo == "Despesa",
-            extract("year", Produto.data_vencimento) == estado["ano"],
-            extract("month", Produto.data_vencimento) == estado["mes"],
-        ).group_by(
-            Produto.categoria
-        ).all()
+        dados = financeiro.despesas_por_categoria(
+            session, estado["ano"], estado["mes"]
+        )
 
-        return {
-            categoria or "Sem categoria": abs(total or 0)
-            for categoria, total in resultado
-            if total
-        }
+        return {categoria: float(total) for categoria, total in dados.items()}
 
     def buscar_transacoes_do_mes():
         """
-        Busca transações do mês selecionado.
+        Busca as despesas do mês selecionado.
         Se uma categoria estiver selecionada, filtra também por categoria.
         """
 
+        inicio, fim = financeiro.intervalo_do_mes(estado["ano"], estado["mes"])
+
         query = session.query(Produto).filter(
             Produto.tipo == "Despesa",
-            extract("year", Produto.data_vencimento) == estado["ano"],
-            extract("month", Produto.data_vencimento) == estado["mes"],
+            Produto.data_vencimento >= inicio,
+            Produto.data_vencimento < fim,
         )
 
         if estado["categoria"]:
@@ -315,33 +284,10 @@ def mostrar_graficos(page: ft.Page, session):
 
     def calcular_resumo_mes():
         """
-        Calcula os dados principais do mês selecionado.
+        Resumo do mês (previsto x realizado) vindo do módulo financeiro.
         """
 
-        despesas = session.query(
-            func.sum(Produto.preco)
-        ).filter(
-            Produto.tipo == "Despesa",
-            extract("year", Produto.data_vencimento) == estado["ano"],
-            extract("month", Produto.data_vencimento) == estado["mes"],
-        ).scalar() or 0
-
-        receitas = session.query(
-            func.sum(Produto.preco)
-        ).filter(
-            Produto.tipo == "Receita",
-            extract("year", Produto.data_vencimento) == estado["ano"],
-            extract("month", Produto.data_vencimento) == estado["mes"],
-        ).scalar() or 0
-
-        despesas_absolutas = abs(despesas)
-        saldo_mes = receitas - despesas_absolutas
-
-        return {
-            "receitas": receitas,
-            "despesas": despesas_absolutas,
-            "saldo": saldo_mes,
-        }
+        return financeiro.resumo_do_mes(session, estado["ano"], estado["mes"])
 
     # ============================================================
     # COMPONENTES INTERATIVOS
@@ -423,12 +369,17 @@ def mostrar_graficos(page: ft.Page, session):
 
     def renderizar_resumo():
         """
-        Renderiza cards de resumo do mês.
+        Renderiza os cards de resumo do mês.
+
+        Receitas, despesas e resultado são PREVISTOS (tudo que tem data no mês).
+        A linha de baixo mostra o REALIZADO: o que já foi recebido e pago,
+        e o que ainda falta pagar. O "Saldo atual" da home é outro número:
+        o dinheiro em caixa hoje, somando todos os meses.
         """
 
         resumo = calcular_resumo_mes()
 
-        saldo_cor = "#22C55E" if resumo["saldo"] >= 0 else "#EF4444"
+        resultado_cor = "#22C55E" if resumo.resultado_previsto >= 0 else "#EF4444"
 
         cards_resumo.controls.clear()
 
@@ -439,7 +390,7 @@ def mostrar_graficos(page: ft.Page, session):
                     controls=[
                         criar_card_resumo(
                             titulo="Receitas",
-                            valor=formatar_moeda(resumo["receitas"]),
+                            valor=formatar_moeda(resumo.receitas_previstas),
                             cor="#22C55E",
                             icone=ft.Icons.TRENDING_UP,
                         )
@@ -450,7 +401,7 @@ def mostrar_graficos(page: ft.Page, session):
                     controls=[
                         criar_card_resumo(
                             titulo="Despesas",
-                            valor=formatar_moeda(resumo["despesas"]),
+                            valor=formatar_moeda(resumo.despesas_previstas),
                             cor="#EF4444",
                             icone=ft.Icons.TRENDING_DOWN,
                         )
@@ -460,10 +411,22 @@ def mostrar_graficos(page: ft.Page, session):
                     col={"xs": 12, "sm": 4},
                     controls=[
                         criar_card_resumo(
-                            titulo="Saldo do mês",
-                            valor=formatar_moeda(resumo["saldo"]),
-                            cor=saldo_cor,
+                            titulo="Resultado do mês",
+                            valor=formatar_moeda(resumo.resultado_previsto),
+                            cor=resultado_cor,
                             icone=ft.Icons.ACCOUNT_BALANCE_WALLET,
+                        )
+                    ],
+                ),
+                ft.Column(
+                    col={"xs": 12},
+                    controls=[
+                        ft.Text(
+                            f"Recebido {formatar_moeda(resumo.receitas_recebidas)}"
+                            f"  •  Pago {formatar_moeda(resumo.despesas_pagas)}"
+                            f"  •  A pagar {formatar_moeda(resumo.despesas_pendentes)}",
+                            size=12,
+                            color=ft.Colors.WHITE_54,
                         )
                     ],
                 ),

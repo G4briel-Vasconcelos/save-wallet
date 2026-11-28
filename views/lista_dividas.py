@@ -1,6 +1,7 @@
 import flet as ft
 
 from components.components import criar_divida
+from core import financeiro
 from core.models import Produto
 from core.utils import formatar_moeda
 
@@ -15,7 +16,7 @@ def lista_divida(page, session):
     estado = {"filtro": None}
 
     def atualizar_total():
-        saldo = Produto.calcular_saldo_atual(session)
+        saldo = financeiro.saldo_em_caixa(session)
         texto_total.value = f"Saldo atual: {formatar_moeda(saldo)}"
 
     def criar_card_divida(produto):

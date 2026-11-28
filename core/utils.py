@@ -1,3 +1,11 @@
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+
+# Tipos de transação (ficam aqui para o módulo financeiro não depender do banco)
+TIPO_DESPESA = "Despesa"
+TIPO_RECEITA = "Receita"
+
+
 def formatar_moeda(valor) -> str:
     """
     Formata um número como moeda brasileira.
@@ -23,7 +31,17 @@ def converter_valor(texto: str) -> float:
         # Formato brasileiro: ponto separa milhar, vírgula separa decimal.
         texto = texto.replace(".", "").replace(",", ".")
 
-    return float(texto)
+    try:
+        valor = Decimal(texto)
+    except InvalidOperation:
+        raise ValueError(f"Valor inválido: {texto!r}")
+
+    # Recusa "nan", "inf" e semelhantes, que o Decimal aceita.
+    if not valor.is_finite():
+        raise ValueError(f"Valor inválido: {texto!r}")
+
+    # Arredonda em centavos antes de guardar (evita 35.099999999 no banco).
+    return float(valor.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 CATEGORIAS_DESPESA = ["Alimentação", "Transporte", "Casa", "Saúde", "Educação", "Lazer"]

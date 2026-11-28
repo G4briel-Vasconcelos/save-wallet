@@ -36,6 +36,37 @@ def criar_view(page, rota, titulo, conteudo, indice_nav, com_padding=True):
     )
 
 
+def criar_view_erro(ao_voltar):
+    """Tela mostrada quando alguma tela falha ao abrir (em vez de ficar em branco)."""
+    return ft.View(
+        route="/erro",
+        padding=30,
+        vertical_alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        controls=[
+            ft.Icon(ft.Icons.ERROR_OUTLINE, size=64, color=ft.Colors.RED_ACCENT_700),
+            ft.Text(
+                "Algo deu errado ao abrir esta tela.",
+                size=18,
+                weight="bold",
+                text_align=ft.TextAlign.CENTER,
+            ),
+            ft.Text(
+                "Tente voltar ao início. Se o problema continuar, veja a mensagem no terminal.",
+                size=13,
+                color=ft.Colors.GREY_600,
+                text_align=ft.TextAlign.CENTER,
+            ),
+            ft.Button(
+                content="Ir para o início",
+                bgcolor=ft.Colors.RED_ACCENT_700,
+                color="white",
+                on_click=ao_voltar,
+            ),
+        ],
+    )
+
+
 def construir_view(page, rota):
     """Devolve a tela da rota, ou None se a rota não existir."""
     if rota == "/":
@@ -82,6 +113,12 @@ async def main(page: ft.Page):
     page.window.height = 650
     page.theme_mode = ft.ThemeMode.LIGHT
 
+    async def ir_para_inicio(e):
+        if page.route == "/":
+            await route_change(None)  # já está em "/": reconstrói a home
+        else:
+            await page.push_route("/")
+
     async def route_change(e):
         try:
             page.views.clear()
@@ -102,6 +139,11 @@ async def main(page: ft.Page):
             print("\n=== erro ao abrir a tela ===")
             traceback.print_exc()
             print("============================\n")
+
+            # Mostra uma tela de erro em vez de deixar o app em branco.
+            page.views.clear()
+            page.views.append(criar_view_erro(ir_para_inicio))
+            page.update()
 
     async def view_pop(e):
         if len(page.views) > 1:

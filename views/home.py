@@ -1,11 +1,11 @@
 import flet as ft
 
-from core.models import Produto
+from core import financeiro
 from core.utils import CORES_SUBCATEGORIAS, SUBCATEGORIAS, formatar_moeda
 
 
 def home_view(page, session):
-    saldo = Produto.calcular_saldo_atual(session)
+    saldo = financeiro.saldo_em_caixa(session)
 
     async def abrir_extrato(e):
         await page.push_route("/gastos")
