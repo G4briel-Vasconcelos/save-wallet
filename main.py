@@ -3,6 +3,7 @@ import traceback
 import flet as ft
 
 from core.database import criar_sessao, init_db
+from core.rotas import destino_de_volta, interpretar_rota_de_registro, origem_da_rota
 from views.add_dividas import dividas_view
 from views.calendario import agenda
 from views.detalhes_divida import detalhes_view
@@ -79,7 +80,7 @@ def construir_view(page, rota):
         )
 
     if rota == "/calendario":
-        return criar_view(page, rota, "CALENDARIO", agenda(page), 1, com_padding=False)
+        return criar_view(page, rota, "CALENDARIO", agenda(page, session), 1, com_padding=False)
 
     if rota == "/dividas":
         return criar_view(page, rota, "Nova Transação", dividas_view(page, session), 2)
@@ -90,19 +91,18 @@ def construir_view(page, rota):
     if rota == "/graficos":
         return criar_view(page, rota, "GRÁFICOS", mostrar_graficos(page, session), 4, com_padding=False)
 
+    # Rotas de registro aceitam uma origem no fim: /detalhes/12/calendario
     if rota.startswith("/detalhes/"):
-        try:
-            produto_id = int(rota.split("/")[2])
-        except (IndexError, ValueError):
+        produto_id, origem = interpretar_rota_de_registro(rota, "/detalhes")
+        if produto_id is None:
             return None
-        return detalhes_view(page, session, produto_id)
+        return detalhes_view(page, session, produto_id, origem)
 
     if rota.startswith("/editar/"):
-        try:
-            produto_id = int(rota.split("/")[2])
-        except (IndexError, ValueError):
+        produto_id, origem = interpretar_rota_de_registro(rota, "/editar")
+        if produto_id is None:
             return None
-        return editar_view(page, session, produto_id)
+        return editar_view(page, session, produto_id, origem)
 
     return None
 
@@ -127,7 +127,11 @@ async def main(page: ft.Page):
 
             if view is None:
                 # Rota desconhecida ou transação que não existe mais.
-                destino = "/gastos" if page.route.startswith(("/detalhes/", "/editar/")) else "/"
+                destino = (
+                    destino_de_volta(origem_da_rota(page.route))
+                    if page.route.startswith(("/detalhes/", "/editar/"))
+                    else "/"
+                )
                 await page.push_route(destino)
                 return
 

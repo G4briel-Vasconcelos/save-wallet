@@ -3,10 +3,11 @@ from datetime import datetime, time
 import flet as ft
 
 from core.models import TIPO_RECEITA, Produto, icone_da_categoria
+from core.rotas import sufixo_origem
 from core.utils import CATEGORIAS_DESPESA, CATEGORIAS_RECEITA, converter_valor
 
 
-def editar_view(page: ft.Page, session, produto_id: int):
+def editar_view(page: ft.Page, session, produto_id: int, origem=None):
     """
     Tela para alterar uma transação já cadastrada.
     Devolve None se a transação não existir mais.
@@ -186,7 +187,7 @@ def editar_view(page: ft.Page, session, produto_id: int):
 
     # ---------------- SALVAR ----------------
     async def voltar(e):
-        await page.push_route(f"/detalhes/{produto.id}")
+        await page.push_route(f"/detalhes/{produto.id}{sufixo_origem(origem)}")
 
     async def salvar(e):
         nome = (input_nome.value or "").strip()
@@ -223,7 +224,7 @@ def editar_view(page: ft.Page, session, produto_id: int):
             avisar("Não foi possível salvar. Tente novamente.", ft.Colors.RED)
             raise
 
-        await page.push_route(f"/detalhes/{produto.id}")
+        await page.push_route(f"/detalhes/{produto.id}{sufixo_origem(origem)}")
         avisar("Alterações salvas!", ft.Colors.GREEN_700)
 
     cor_salvar = ft.Colors.GREEN_ACCENT_700 if eh_receita else ft.Colors.RED_ACCENT_700
@@ -257,7 +258,7 @@ def editar_view(page: ft.Page, session, produto_id: int):
     )
 
     return ft.View(
-        route=f"/editar/{produto.id}",
+        route=f"/editar/{produto.id}{sufixo_origem(origem)}",
         padding=0,
         appbar=ft.AppBar(
             title=ft.Text(

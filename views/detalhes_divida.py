@@ -1,11 +1,15 @@
 import flet as ft
 
 from core.models import Produto
+from core.rotas import destino_de_volta, sufixo_origem
 from core.utils import formatar_moeda
 
 
-def detalhes_view(page: ft.Page, session, produto_id: int):
-    """Devolve a tela de detalhes, ou None se a transação não existir mais."""
+def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
+    """
+    Devolve a tela de detalhes, ou None se a transação não existir mais.
+    `origem` ("calendario") decide para onde o botão voltar e o excluir levam.
+    """
     produto = session.query(Produto).filter(Produto.id == int(produto_id)).first()
 
     if produto is None:
@@ -32,13 +36,13 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
             session.rollback()
             avisar_erro("Não foi possível excluir. Tente novamente.")
             raise
-        await page.push_route("/gastos")
+        await page.push_route(destino_de_volta(origem))
 
     async def alterar_registro(e):
-        await page.push_route(f"/editar/{produto.id}")
+        await page.push_route(f"/editar/{produto.id}{sufixo_origem(origem)}")
 
     async def voltar(e):
-        await page.push_route("/gastos")
+        await page.push_route(destino_de_volta(origem))
 
     def alterar_pago(e):
         produto.pago = e.control.value
@@ -134,7 +138,7 @@ def detalhes_view(page: ft.Page, session, produto_id: int):
     )
 
     return ft.View(
-        route=f"/detalhes/{produto_id}",
+        route=f"/detalhes/{produto_id}{sufixo_origem(origem)}",
         padding=0,
         appbar=ft.AppBar(
             title=ft.Text("Detalhes", weight="bold", color="white"),
