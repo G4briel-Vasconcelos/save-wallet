@@ -1,14 +1,65 @@
+"""
+Tela inicial. Segue o mesmo visual das outras telas (fundo claro, cards brancos
+com sombra, barra vermelha no topo) e responde, de cima para baixo:
+
+  1. Quanto tenho?            -> saldo em conta (extrato e ajuste)
+  2. O que precisa de mim?    -> contas vencidas/próximas e receitas a confirmar
+  3. Quanto posso gastar?     -> livre até a próxima renda ou o fim do mês
+  4. Para onde vou?           -> acesso rápido às outras áreas, com um resumo de cada uma
+
+O resumo do mês (receitas x despesas) fica na tela Gastos.
+"""
+
 from datetime import date
 
 import flet as ft
 
 from core import financeiro
-from core.mes import rotulo_mes
+from core import metas as m
+from core.cartoes import rota_do_lancamento
 from core.utils import formatar_moeda
+from views.comum import COR_TEMA, cartao, titulo_secao
+from views.tema import cor_do_tipo, icone_da_categoria
+
+COR_OK = ft.Colors.GREEN_700
+COR_ATENCAO = ft.Colors.AMBER_800
+COR_RUIM = ft.Colors.RED_700
+COR_SUAVE = ft.Colors.GREY_600
+
+# Quantas contas aparecem na seção "Precisa da sua atenção" antes do "Ver todas".
+ITENS_NA_ATENCAO = 3
 
 
 def _plural(quantidade, singular, plural):
     return f"{quantidade} {singular if quantidade == 1 else plural}"
+
+
+def _icone_redondo(icone, cor, tamanho=20):
+    """Ícone dentro de um círculo da mesma cor, bem clarinho."""
+    return ft.Container(
+        content=ft.Icon(icone, color=cor, size=tamanho),
+        bgcolor=ft.Colors.with_opacity(0.12, cor),
+        padding=8,
+        border_radius=50,
+    )
+
+
+def _clicavel(controle, acao):
+    controle.on_click = acao
+    controle.ink = True
+    return controle
+
+
+def _quando_vence(vencimento: date, hoje: date):
+    """Texto e cor do prazo: 'Venceu há 3 dias', 'Vence hoje', 'Vence em 2 dias'."""
+    dias = (vencimento - hoje).days
+    if dias < 0:
+        return f"Venceu há {_plural(-dias, 'dia', 'dias')}", COR_RUIM
+    if dias == 0:
+        return "Vence hoje", COR_ATENCAO
+    if dias == 1:
+        return "Vence amanhã", COR_ATENCAO
+    return f"Vence em {dias} dias ({vencimento:%d/%m})", COR_SUAVE
 
 
 def home_view(page, session):
@@ -16,10 +67,10 @@ def home_view(page, session):
 
     # Uma leitura da tabela alimenta saldo, "quanto posso gastar" e resumo do mês.
     painel = financeiro.painel_do_mes(session, hoje)
-    # Os vencimentos têm aviso próprio, abaixo do cabeçalho.
     alertas = financeiro.alertas_de_vencimento(session)
     # Receitas cuja data chegou mas que ainda não foram confirmadas (ex.: salário atrasado).
     a_confirmar = financeiro.receitas_para_confirmar(session, hoje)
+    metas = m.listar_metas(session, hoje)
 
     # Último saldo mostrado (usado para pré-preencher o ajuste de saldo).
     estado = {"saldo": painel.saldo}
@@ -27,134 +78,23 @@ def home_view(page, session):
     def avisar(mensagem, cor=None):
         page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
 
-    async def abrir_pendencias(e):
-        await page.push_route("/pendencias")
+    def ir_para(rota):
+        async def navegar(e):
+            await page.push_route(rota)
+        return navegar
 
-    async def abrir_planejamento(e):
-        await page.push_route("/planejamento")
+    # ---------------- 1. SALDO ----------------
+    texto_saldo = ft.Text("", size=32, weight="bold")
 
-    async def abrir_cartoes(e):
-        await page.push_route("/cartoes")
-
-    # ---------------- QUANTO POSSO GASTAR ----------------
-    icone_disp = ft.Icon(ft.Icons.ACCOUNT_BALANCE_WALLET, size=22)
-    titulo_disp = ft.Text("", size=13, weight="bold")
-    valor_disp = ft.Text("", size=28, weight="bold")
-    detalhe_disp = ft.Text("", size=12, color=ft.Colors.GREY_800)
-    conta_disp = ft.Text("", size=12, color=ft.Colors.GREY_700)
-
-    card_disp = ft.Container(
-        padding=12,
-        border_radius=12,
-        content=ft.Row(
-            [
-                icone_disp,
-                ft.Column(
-                    [titulo_disp, valor_disp, detalhe_disp, conta_disp],
-                    expand=True,
-                    spacing=2,
-                ),
-            ],
-            spacing=10,
-            vertical_alignment=ft.CrossAxisAlignment.START,
-        ),
-    )
-
-    def preencher_disponivel(d):
-        positivo = d.livre >= 0
-        cor = ft.Colors.GREEN_700 if positivo else ft.Colors.RED_700
-
-        limite = (
-            f"a próxima renda ({d.horizonte:%d/%m})"
-            if d.ate_proxima_renda
-            else "o fim do mês"
-        )
-        dias = _plural(d.dias, "dia", "dias")
-
-        if positivo:
-            titulo_disp.value = f"Você pode gastar até {limite}"
-            valor_disp.value = formatar_moeda(d.livre)
-            detalhe_disp.value = f"≈ {formatar_moeda(d.por_dia)} por dia · {dias}"
-        else:
-            titulo_disp.value = f"As contas até {limite} passam do seu saldo"
-            valor_disp.value = f"Faltam {formatar_moeda(-d.livre)}"
-            detalhe_disp.value = f"{dias} até lá"
-
-        conta_disp.value = (
-            f"Saldo {formatar_moeda(d.saldo)} − contas a pagar {formatar_moeda(d.comprometido)}"
-        )
-
-        titulo_disp.color = cor
-        valor_disp.color = cor
-        icone_disp.color = cor
-        card_disp.bgcolor = ft.Colors.with_opacity(0.10, cor)
-        card_disp.border = ft.Border.all(1, ft.Colors.with_opacity(0.4, cor))
-
-    # ---------------- RESUMO DO MÊS ----------------
-    txt_receitas = ft.Text("", size=14, weight="bold", color=ft.Colors.GREEN_700)
-    txt_despesas = ft.Text("", size=14, weight="bold", color=ft.Colors.RED_700)
-    txt_resultado = ft.Text("", size=14, weight="bold")
-
-    def preencher_mes(r):
-        txt_receitas.value = formatar_moeda(r.receitas_previstas)
-        txt_despesas.value = formatar_moeda(r.despesas_previstas)
-        txt_resultado.value = formatar_moeda(r.resultado_previsto)
-        txt_resultado.color = (
-            ft.Colors.GREEN_700 if r.resultado_previsto >= 0 else ft.Colors.RED_700
-        )
-
-    def bloco_mes(rotulo, texto_valor):
-        return ft.Column(
-            [ft.Text(rotulo, size=11, color=ft.Colors.GREY_600), texto_valor],
-            spacing=2,
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        )
-
-    card_mes = ft.Container(
-        padding=12,
-        border_radius=12,
-        bgcolor=ft.Colors.GREY_100,
-        content=ft.Column(
-            [
-                ft.Text(
-                    f"{rotulo_mes(hoje.year, hoje.month)} (previsto)",
-                    size=13,
-                    weight="bold",
-                ),
-                ft.Row(
-                    [
-                        bloco_mes("Receitas", txt_receitas),
-                        bloco_mes("Despesas", txt_despesas),
-                        bloco_mes("Resultado", txt_resultado),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_AROUND,
-                ),
-            ],
-            spacing=8,
-        ),
-    )
-
-    # ---------------- SALDO + AJUSTE ----------------
-    texto_saldo = ft.Text(
-        formatar_moeda(painel.saldo), color="white", size=36, weight="bold"
-    )
-
-    def atualizar_numeros():
-        novo = financeiro.painel_do_mes(session)
-        estado["saldo"] = novo.saldo
-        texto_saldo.value = formatar_moeda(novo.saldo)
-        preencher_disponivel(novo.disponivel)
-        preencher_mes(novo.resumo_mes)
-        page.update()
+    def preencher_saldo(saldo):
+        texto_saldo.value = formatar_moeda(saldo)
+        texto_saldo.color = COR_RUIM if saldo < 0 else None
 
     campo_saldo = ft.TextField(
         label="Saldo atual na conta",
         hint_text="Ex.: 3.200,00",
         keyboard_type=ft.KeyboardType.TEXT,  # TEXT (e não NUMBER) para aceitar "-"
     )
-
-    def cancelar_ajuste(e):
-        page.pop_dialog()
 
     def salvar_ajuste(e):
         try:
@@ -172,7 +112,7 @@ def home_view(page, session):
 
         page.pop_dialog()
         atualizar_numeros()
-        avisar("Saldo ajustado!", ft.Colors.GREEN_700)
+        avisar("Saldo ajustado!", COR_OK)
 
     dialogo_ajuste = ft.AlertDialog(
         modal=True,
@@ -190,7 +130,7 @@ def home_view(page, session):
             spacing=12,
         ),
         actions=[
-            ft.TextButton(content=ft.Text("Cancelar"), on_click=cancelar_ajuste),
+            ft.TextButton(content=ft.Text("Cancelar"), on_click=lambda e: page.pop_dialog()),
             ft.TextButton(content=ft.Text("Salvar"), on_click=salvar_ajuste),
         ],
     )
@@ -200,185 +140,320 @@ def home_view(page, session):
         campo_saldo.error_text = None
         page.show_dialog(dialogo_ajuste)
 
-    preencher_disponivel(painel.disponivel)
-    preencher_mes(painel.resumo_mes)
-
-    # ---------------- AVISO DE VENCIMENTOS ----------------
-    def criar_aviso_vencimentos():
-        """Card discreto: só aparece quando há conta vencida ou perto de vencer."""
-        if not alertas.tem_alertas:
-            return None
-
-        partes = []
-
-        if alertas.vencidas.quantidade:
-            partes.append(_plural(alertas.vencidas.quantidade, "vencida", "vencidas"))
-        if alertas.vencem_hoje.quantidade:
-            n = alertas.vencem_hoje.quantidade
-            partes.append("1 vence hoje" if n == 1 else f"{n} vencem hoje")
-        if alertas.vencem_em_breve.quantidade:
-            partes.append(
-                f"{alertas.vencem_em_breve.quantidade} em até {alertas.dias_antecedencia} dias"
-            )
-
-        # Vermelho se já há conta vencida; âmbar se ainda é só um aviso.
-        cor = ft.Colors.RED_700 if alertas.vencidas.quantidade else ft.Colors.AMBER_800
-
-        return ft.Container(
-            padding=12,
-            border_radius=12,
-            ink=True,
-            bgcolor=ft.Colors.with_opacity(0.10, cor),
-            border=ft.Border.all(1, ft.Colors.with_opacity(0.4, cor)),
-            on_click=abrir_pendencias,
+    def botao_saldo(texto, icone, acao):
+        return ft.TextButton(
             content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED, color=cor, size=22),
-                    ft.Column(
-                        [
-                            ft.Text("Contas para ficar de olho", size=13, weight="bold", color=cor),
-                            ft.Text("  •  ".join(partes), size=12, color=ft.Colors.GREY_800),
-                        ],
-                        expand=True,
-                        spacing=2,
-                    ),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color=cor),
-                ],
-                spacing=10,
+                [ft.Icon(icone, size=18, color=COR_TEMA), ft.Text(texto, weight="bold", color=COR_TEMA)],
+                tight=True,
+                spacing=6,
             ),
+            on_click=acao,
         )
 
-    def criar_aviso_receitas():
-        """Lembra de confirmar receitas: até lá elas não entram no saldo."""
-        if not a_confirmar.quantidade:
-            return None
+    card_saldo = cartao(
+        ft.Column(
+            [
+                ft.Row(
+                    [
+                        _icone_redondo(ft.Icons.ACCOUNT_BALANCE, COR_TEMA),
+                        ft.Text("Saldo em conta", size=14, color=COR_SUAVE, weight="bold"),
+                    ],
+                    spacing=10,
+                ),
+                texto_saldo,
+                ft.Row(
+                    [
+                        botao_saldo("Ver extrato", ft.Icons.RECEIPT_LONG_OUTLINED, ir_para("/gastos")),
+                        botao_saldo("Ajustar saldo", ft.Icons.EDIT_OUTLINED, abrir_ajuste),
+                    ],
+                    spacing=0,
+                ),
+            ],
+            spacing=6,
+        ),
+        padding=16,
+    )
 
-        cor = ft.Colors.GREEN_800
+    # ---------------- 3. QUANTO POSSO GASTAR ----------------
+    icone_disp = ft.Container()
+    titulo_disp = ft.Text("", size=14, weight="bold", color=COR_SUAVE)
+    valor_disp = ft.Text("", size=26, weight="bold")
+    detalhe_disp = ft.Text("", size=13, weight="bold")
+    conta_disp = ft.Text("", size=12, color=COR_SUAVE)
+    barra_disp = ft.ProgressBar(value=0, bgcolor=ft.Colors.GREY_200, bar_height=8, border_radius=4)
+
+    card_disp = cartao(
+        ft.Column(
+            [
+                ft.Row([icone_disp, ft.Container(content=titulo_disp, expand=True)], spacing=10),
+                valor_disp,
+                detalhe_disp,
+                barra_disp,
+                conta_disp,
+            ],
+            spacing=6,
+        ),
+        padding=16,
+    )
+
+    def preencher_disponivel(d):
+        positivo = d.livre >= 0
+        cor = COR_OK if positivo else COR_RUIM
+        limite = f"a próxima renda ({d.horizonte:%d/%m})" if d.ate_proxima_renda else "o fim do mês"
+        dias = _plural(d.dias, "dia", "dias")
+
+        icone_disp.content = _icone_redondo(
+            ft.Icons.ACCOUNT_BALANCE_WALLET if positivo else ft.Icons.WARNING_AMBER_ROUNDED, cor
+        )
+        if positivo:
+            titulo_disp.value = f"Você pode gastar até {limite}"
+            valor_disp.value = formatar_moeda(d.livre)
+            detalhe_disp.value = f"≈ {formatar_moeda(d.por_dia)} por dia · {dias}"
+        else:
+            titulo_disp.value = f"As contas até {limite} passam do seu saldo"
+            valor_disp.value = f"Faltam {formatar_moeda(-d.livre)}"
+            detalhe_disp.value = f"{dias} até lá"
+
+        # Barra: quanto do saldo já está comprometido com contas a pagar.
+        if d.saldo > 0:
+            barra_disp.value = min(float(d.comprometido / d.saldo), 1.0)
+        else:
+            barra_disp.value = 1.0 if d.comprometido > 0 else 0.0
+        barra_disp.color = cor if positivo else COR_RUIM
+
+        conta_disp.value = (
+            f"Saldo {formatar_moeda(d.saldo)} − contas a pagar {formatar_moeda(d.comprometido)}"
+        )
+        valor_disp.color = cor
+        detalhe_disp.color = cor
+
+    # ---------------- 2. PRECISA DA SUA ATENÇÃO ----------------
+    def linha_conta(item):
+        quando, cor = _quando_vence(item.data_vencimento, hoje)
+        return _clicavel(
+            ft.Container(
+                padding=ft.Padding.symmetric(vertical=6, horizontal=4),
+                border_radius=10,
+                content=ft.Row(
+                    [
+                        ft.Container(
+                            content=ft.Icon(icone_da_categoria(item.categoria), color=ft.Colors.WHITE, size=18),
+                            bgcolor=cor_do_tipo(item.tipo),
+                            padding=8,
+                            border_radius=8,
+                        ),
+                        ft.Column(
+                            [
+                                ft.Text(item.titulo or "Sem título", size=14, weight="bold",
+                                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                                ft.Text(quando, size=12, color=cor, weight="bold"),
+                            ],
+                            spacing=1,
+                            expand=True,
+                        ),
+                        ft.Text(formatar_moeda(item.valor), size=14, weight="bold"),
+                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=ft.Colors.GREY_400),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            ),
+            ir_para(rota_do_lancamento(item)),
+        )
+
+    def linha_receitas():
         n = a_confirmar.quantidade
         texto = (
-            f"{_plural(n, 'receita', 'receitas')} ({formatar_moeda(a_confirmar.total)}) "
-            + (
-                "ainda não foi confirmada. Só entra no saldo depois de marcada como recebida."
-                if n == 1
-                else "ainda não foram confirmadas. Só entram no saldo depois de marcadas como recebidas."
-            )
+            "Só entra no saldo depois de marcada como recebida."
+            if n == 1 else
+            "Só entram no saldo depois de marcadas como recebidas."
         )
-
-        return ft.Container(
-            padding=12,
-            border_radius=12,
-            ink=True,
-            bgcolor=ft.Colors.with_opacity(0.10, cor),
-            border=ft.Border.all(1, ft.Colors.with_opacity(0.4, cor)),
-            on_click=abrir_pendencias,
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.SAVINGS_OUTLINED, color=cor, size=22),
-                    ft.Column(
-                        [
-                            ft.Text("Receitas a confirmar", size=13, weight="bold", color=cor),
-                            ft.Text(texto, size=12, color=ft.Colors.GREY_800),
-                        ],
-                        expand=True,
-                        spacing=2,
-                    ),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color=cor),
-                ],
-                spacing=10,
-            ),
-        )
-
-    async def abrir_extrato(e):
-        await page.push_route("/gastos")
-
-    cabecalho = ft.Container(
-        bgcolor=ft.Colors.RED_ACCENT_700,
-        content=ft.SafeArea(
-            content=ft.Container(
-                padding=10,
-                content=ft.Column(
+        return _clicavel(
+            ft.Container(
+                padding=ft.Padding.symmetric(vertical=6, horizontal=4),
+                border_radius=10,
+                content=ft.Row(
                     [
-                        ft.Text("Save Wallet", color="white", size=22, weight="bold"),
                         ft.Container(
-                            width=float("inf"),
-                            alignment=ft.Alignment.CENTER,
-                            content=ft.Column(
-                                [
-                                    ft.Text(
-                                        "Saldo em conta",
-                                        color=ft.Colors.WHITE,
-                                        size=18,
-                                        weight="bold",
-                                    ),
-                                    texto_saldo,
-                                    ft.Row(
-                                        [
-                                            ft.TextButton(
-                                                content=ft.Text(
-                                                    "Acessar Extrato",
-                                                    color="white",
-                                                    weight="bold",
-                                                ),
-                                                on_click=abrir_extrato,
-                                            ),
-                                            ft.TextButton(
-                                                content=ft.Text(
-                                                    "Ajustar saldo",
-                                                    color="white",
-                                                    weight="bold",
-                                                ),
-                                                on_click=abrir_ajuste,
-                                            ),
-                                        ],
-                                        alignment=ft.MainAxisAlignment.CENTER,
-                                        spacing=0,
-                                    ),
-                                ],
-                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                                spacing=5,
-                            ),
+                            content=ft.Icon(ft.Icons.PAYMENTS, color=ft.Colors.WHITE, size=18),
+                            bgcolor=COR_OK,
+                            padding=8,
+                            border_radius=8,
+                        ),
+                        ft.Column(
+                            [
+                                ft.Text(
+                                    f"{_plural(n, 'receita', 'receitas')} para confirmar "
+                                    f"({formatar_moeda(a_confirmar.total)})",
+                                    size=14, weight="bold",
+                                ),
+                                ft.Text(texto, size=12, color=COR_SUAVE),
+                            ],
+                            spacing=1,
+                            expand=True,
+                        ),
+                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=ft.Colors.GREY_400),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            ),
+            ir_para("/pendencias"),
+        )
+
+    def secao_atencao():
+        """Só aparece quando há algo a fazer; senão, um aviso curto de que está tudo em dia."""
+        contas = [
+            *alertas.vencidas.itens,
+            *alertas.vencem_hoje.itens,
+            *sorted(alertas.vencem_em_breve.itens, key=lambda i: i.data_vencimento),
+        ]
+
+        if not contas and not a_confirmar.quantidade:
+            return cartao(
+                ft.Row(
+                    [
+                        _icone_redondo(ft.Icons.CHECK_CIRCLE_OUTLINE, COR_OK),
+                        ft.Column(
+                            [
+                                ft.Text("Tudo em dia", size=14, weight="bold", color=COR_OK),
+                                ft.Text(
+                                    f"Nenhuma conta vencida ou vencendo nos próximos "
+                                    f"{alertas.dias_antecedencia} dias.",
+                                    size=12, color=COR_SUAVE,
+                                ),
+                            ],
+                            spacing=1,
+                            expand=True,
                         ),
                     ],
-                    horizontal_alignment=ft.CrossAxisAlignment.START,
-                ),
+                    spacing=10,
+                )
             )
-        ),
-    )
 
-    def atalho(texto, icone, acao):
-        return ft.OutlinedButton(
-            content=ft.Column([ft.Icon(icone, size=20), ft.Text(texto, weight="bold", size=12)],
-                              tight=True, spacing=2,
-                              horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-            style=ft.ButtonStyle(padding=ft.Padding.symmetric(vertical=8, horizontal=4)),
-            on_click=acao,
-            expand=True,
+        linhas = []
+        if a_confirmar.quantidade:
+            linhas.append(linha_receitas())
+        linhas += [linha_conta(item) for item in contas[:ITENS_NA_ATENCAO]]
+
+        resumo = []
+        if alertas.vencidas.quantidade:
+            resumo.append(_plural(alertas.vencidas.quantidade, "vencida", "vencidas"))
+        if alertas.vencem_hoje.quantidade:
+            n = alertas.vencem_hoje.quantidade
+            resumo.append("1 vence hoje" if n == 1 else f"{n} vencem hoje")
+        if alertas.vencem_em_breve.quantidade:
+            resumo.append(f"{alertas.vencem_em_breve.quantidade} nos próximos {alertas.dias_antecedencia} dias")
+
+        cor = COR_RUIM if alertas.vencidas.quantidade else COR_ATENCAO
+        cabecalho = ft.Row(
+            [
+                _icone_redondo(ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED, cor),
+                ft.Container(
+                    content=titulo_secao("Precisa da sua atenção", " · ".join(resumo) or None),
+                    expand=True,
+                ),
+            ],
+            spacing=10,
         )
 
-    atalhos = ft.Row(
-        [
-            atalho("Planejamento", ft.Icons.PIE_CHART_OUTLINE, abrir_planejamento),
-            atalho("Pendências", ft.Icons.FACT_CHECK_OUTLINED, abrir_pendencias),
-            atalho("Cartões", ft.Icons.CREDIT_CARD, abrir_cartoes),
-        ],
-        spacing=8,
-    )
+        restantes = len(contas) - ITENS_NA_ATENCAO
+        texto_ver = (
+            f"Ver todas as pendências (+{restantes})" if restantes > 0 else "Revisar pendências"
+        )
 
-    avisos = [a for a in (criar_aviso_vencimentos(), criar_aviso_receitas()) if a]
+        return cartao(
+            ft.Column(
+                [
+                    cabecalho,
+                    ft.Divider(height=1, color=ft.Colors.GREY_200),
+                    *linhas,
+                    ft.Container(
+                        alignment=ft.Alignment.CENTER_RIGHT,
+                        content=ft.TextButton(
+                            content=ft.Text(texto_ver, weight="bold", color=COR_TEMA),
+                            on_click=ir_para("/pendencias"),
+                        ),
+                    ),
+                ],
+                spacing=4,
+            ),
+            padding=16,
+        )
 
-    # O aviso de vencimento vem primeiro: é o que exige ação. Depois, o que dá para gastar.
-    corpo = ft.Container(
-        padding=16,
-        content=ft.Column(
-            [*avisos, card_disp, card_mes, atalhos],
-            spacing=12,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+    # ---------------- 4. ACESSO RÁPIDO ----------------
+    def resumo_pendencias():
+        n = alertas.quantidade_total + a_confirmar.quantidade
+        return ("Em dia", COR_OK) if n == 0 else (_plural(n, "item", "itens"), COR_ATENCAO)
+
+    def resumo_metas():
+        reserva = next((p for p in metas if p.tipo == m.TIPO_RESERVA), None)
+        if reserva is None:
+            return "Criar reserva", COR_ATENCAO
+        return f"Reserva {reserva.fracao:.0%}", COR_OK if reserva.concluida else COR_SUAVE
+
+    def atalho(titulo, icone, cor, subtitulo, cor_sub, rota):
+        """Botão do 'acesso rápido': ícone redondo, nome e um resumo de uma linha."""
+        return _clicavel(
+            ft.Container(
+                expand=True,
+                padding=ft.Padding.symmetric(vertical=6, horizontal=2),
+                border_radius=12,
+                content=ft.Column(
+                    [
+                        _icone_redondo(icone, cor, tamanho=24),
+                        ft.Text(titulo, size=12, weight="bold", text_align=ft.TextAlign.CENTER,
+                                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.Text(subtitulo, size=11, color=cor_sub, text_align=ft.TextAlign.CENTER,
+                                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    ],
+                    spacing=4,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+            ),
+            ir_para(rota),
+        )
+
+    sub_pend, cor_pend = resumo_pendencias()
+    sub_metas, cor_metas = resumo_metas()
+
+    atalhos = cartao(
+        ft.Row(
+            [
+                atalho("Planejar", ft.Icons.PIE_CHART_OUTLINE, ft.Colors.BLUE_700,
+                       "Orçamento", COR_SUAVE, "/planejamento"),
+                atalho("Pendências", ft.Icons.FACT_CHECK_OUTLINED, ft.Colors.ORANGE_700,
+                       sub_pend, cor_pend, "/pendencias"),
+                atalho("Cartões", ft.Icons.CREDIT_CARD, ft.Colors.PURPLE_700,
+                       "Faturas", COR_SUAVE, "/cartoes"),
+                atalho("Metas", ft.Icons.SAVINGS_OUTLINED, ft.Colors.TEAL_700,
+                       sub_metas, cor_metas, "/metas"),
+            ],
+            spacing=4,
+            vertical_alignment=ft.CrossAxisAlignment.START,
         ),
+        padding=ft.Padding.symmetric(vertical=10, horizontal=6),
     )
+
+    # ---------------- MONTAGEM ----------------
+    def atualizar_numeros():
+        novo = financeiro.painel_do_mes(session)
+        estado["saldo"] = novo.saldo
+        preencher_saldo(novo.saldo)
+        preencher_disponivel(novo.disponivel)
+        page.update()
+
+    preencher_saldo(painel.saldo)
+    preencher_disponivel(painel.disponivel)
 
     return ft.Column(
-        [cabecalho, corpo],
-        spacing=0,
+        [
+            card_saldo,
+            secao_atencao(),
+            card_disp,
+            atalhos,
+            ft.Container(height=8),
+        ],
+        spacing=12,
         scroll=ft.ScrollMode.AUTO,
+        expand=True,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
     )

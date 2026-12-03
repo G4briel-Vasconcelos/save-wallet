@@ -22,6 +22,8 @@ ICONES_CATEGORIAS = {
     "renda extra": ft.Icons.ATTACH_MONEY,
     # fatura do cartão (agrupada)
     "cartão": ft.Icons.CREDIT_CARD,
+    # dinheiro guardado em metas
+    "investimentos": ft.Icons.SAVINGS,
 }
 
 CORES_TIPO = {

@@ -73,7 +73,7 @@ def test_despesa_simples():
         "categoria": "Casa", "sub_categoria": "Não Essencial",
         "tipo": TIPO_DESPESA, "pago": False,
         "serie_id": None, "parcela_numero": None, "parcela_total": None,
-        "recorrente": False, "cartao_id": None, "data_compra": None,
+        "recorrente": False, "cartao_id": None, "data_compra": None, "meta_id": None,
     }
 
 

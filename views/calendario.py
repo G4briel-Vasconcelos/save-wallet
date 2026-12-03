@@ -6,15 +6,13 @@ from core import financeiro
 from core.cartoes import rota_do_lancamento
 from core.calendario import (
     NOMES_DIAS_ABREVIADOS,
-    NOMES_MESES,
     ajustar_dia,
     ano_valido,
-    mes_anterior,
     nome_do_dia,
-    proximo_mes,
     semanas_do_mes,
 )
 from core.utils import formatar_moeda
+from views.seletor_mes import seletor_de_mes
 from views.tema import icone_da_categoria
 
 # Cores de cada situação (as mesmas na grade, nos alertas e na lista)
@@ -73,12 +71,6 @@ def agenda(page, session):
         estado["alerta"] = None
         renderizar()
 
-    def voltar_mes(e):
-        ir_para_mes(*mes_anterior(estado["ano"], estado["mes"]))
-
-    def avancar_mes(e):
-        ir_para_mes(*proximo_mes(estado["ano"], estado["mes"]))
-
     def ir_para_hoje(e):
         agora = date.today()
         estado.update(ano=agora.year, mes=agora.month, dia=agora, alerta=None)
@@ -127,25 +119,9 @@ def agenda(page, session):
         return ft.Container(width=6, height=6, border_radius=3, bgcolor=cor)
 
     def criar_navegacao():
-        return ft.Row(
-            [
-                ft.IconButton(icon=ft.Icons.CHEVRON_LEFT, on_click=voltar_mes),
-                ft.Container(
-                    expand=True,
-                    alignment=ft.Alignment.CENTER,
-                    content=ft.Text(
-                        f"{NOMES_MESES[estado['mes']]} {estado['ano']}",
-                        size=20,
-                        weight="bold",
-                    ),
-                ),
-                ft.IconButton(icon=ft.Icons.CHEVRON_RIGHT, on_click=avancar_mes),
-                ft.TextButton(
-                    content=ft.Text("Hoje", weight="bold", color=COR_DESTAQUE),
-                    on_click=ir_para_hoje,
-                ),
-            ],
-            spacing=0,
+        return seletor_de_mes(
+            page, estado["ano"], estado["mes"], ir_para_mes,
+            texto_atalho="Hoje", ao_atalho=ir_para_hoje,
         )
 
     def criar_linha_alerta(chave, titulo, grupo, cor, icone):

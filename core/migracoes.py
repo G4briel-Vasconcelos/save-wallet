@@ -11,6 +11,7 @@ Versões:
        data de pagamento e receita confirmada (pago = recebida)
   3 -> cartão de crédito: tabela `cartao` (criada pelo create_all) e,
        em Produto, cartao_id + data_compra
+  4 -> metas: tabela `meta` (criada pelo create_all) e Produto.meta_id
 """
 
 import logging
@@ -24,7 +25,7 @@ from sqlalchemy import inspect, text
 
 log = logging.getLogger(__name__)
 
-VERSAO_ATUAL = 3
+VERSAO_ATUAL = 4
 CHAVE_VERSAO = "schema_version"
 
 # Colunas que a versão 2 acrescenta na tabela Produto.
@@ -100,6 +101,11 @@ def migrar(engine, caminho_banco: Path = None, hoje: date = None) -> int:
         if versao < 3:
             _migrar_para_v3(conexao, colunas)
             _gravar_versao(conexao, 3)
+        if versao < 4:
+            if "meta_id" not in colunas:
+                conexao.execute(text('ALTER TABLE "Produto" ADD COLUMN meta_id INTEGER REFERENCES meta(id)'))
+            conexao.execute(text('CREATE INDEX IF NOT EXISTS ix_Produto_meta_id ON "Produto" (meta_id)'))
+            _gravar_versao(conexao, 4)
 
     log.info("banco migrado da versão %s para %s", versao, VERSAO_ATUAL)
     return VERSAO_ATUAL

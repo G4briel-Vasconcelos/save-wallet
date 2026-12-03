@@ -70,6 +70,7 @@ def gerar_lancamentos(
     hoje: date = None,
     valor_e_total: bool = False,
     cartao=None,
+    meta_id: int = None,
 ) -> list:
     """
     Monta os lançamentos de um cadastro, um por mês.
@@ -84,6 +85,7 @@ def gerar_lancamentos(
       já chegou (até hoje) e fica "a confirmar"/prevista se for futura;
     - mais de um lançamento: todos ganham o mesmo serie_id; parcelas
       também ganham parcela_numero/parcela_total; fixos, recorrente=True;
+    - meta_id (só despesa): o dinheiro vai para essa meta (aporte);
     - cartao (objeto com id, dia_fechamento, dia_vencimento), só despesa:
       data_base é o dia da COMPRA e cada lançamento vence no dia da fatura
       em que cai (parcela i -> i faturas depois). Nunca nasce pago: é pago
@@ -159,6 +161,7 @@ def gerar_lancamentos(
             "recorrente": bool(fixo),
             "cartao_id": cartao.id if cartao is not None else None,
             "data_compra": data_compra,
+            "meta_id": None if eh_receita else meta_id,
         })
     return lancamentos
 

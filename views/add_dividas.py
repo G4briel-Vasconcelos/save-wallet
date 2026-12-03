@@ -1,6 +1,7 @@
 import flet as ft
 
 from core.cartoes import listar_cartoes
+from core.metas import listar_metas
 from core.models import Produto
 from core.servicos import (
     ErroDeValidacao,
@@ -125,9 +126,7 @@ def dividas_view(page, session):
     seletor_sub = ft.SegmentedButton(
         selected=["Essencial"],
         allow_multiple_selection=False,
-        on_change=lambda e: sub_categoria_selecionada.update(
-            {"valor": list(e.control.selected)[0]}
-        ),
+        on_change=lambda e: escolher_prioridade(list(e.control.selected)[0]),
         segments=[
             ft.Segment(value="Essencial", label=ft.Text("Essencial", weight="bold")),
             ft.Segment(value="Não Essencial", label=ft.Text("Não Essencial", weight="bold")),
@@ -197,6 +196,29 @@ def dividas_view(page, session):
 
     container_icone.on_click = abrir_categorias
 
+    # ---------------- META (despesa de Investimentos) ----------------
+    # Ao escolher a prioridade "Investimentos", a pessoa pode dizer para qual
+    # meta o dinheiro vai (reserva de emergência, viagem...).
+    SEM_META = "nenhuma"
+    metas = {str(p.id): p for p in listar_metas(session)}
+    seletor_meta = ft.Dropdown(
+        value=SEM_META,
+        options=[ft.DropdownOption(key=SEM_META, text="Nenhuma meta")]
+        + [ft.DropdownOption(key=k, text=p.nome) for k, p in metas.items()],
+        expand=True,
+    )
+    box_meta = estilizar_campo("Para qual meta?", seletor_meta)
+    box_meta.visible = False
+
+    def escolher_prioridade(valor):
+        sub_categoria_selecionada["valor"] = valor
+        box_meta.visible = (
+            bool(metas) and valor == "Investimentos" and tipo_transacao["valor"] == TIPO_DESPESA
+        )
+        if not box_meta.visible:
+            seletor_meta.value = SEM_META
+        page.update()
+
     # ---------------- FORMA DE PAGAMENTO (despesa) ----------------
     # "Conta" = sai do saldo no vencimento. Cartão = cai na fatura e só sai
     # do saldo quando a fatura é paga.
@@ -218,7 +240,7 @@ def dividas_view(page, session):
 
     seletor_pagamento = ft.Dropdown(
         value=CONTA,
-        options=[ft.DropdownOption(key=CONTA, text="Conta / Pix / Débito")]
+        options=[ft.DropdownOption(key=CONTA, text="Débito")]
         + [ft.DropdownOption(key=k, text=f"Cartão {c.nome}") for k, c in cartoes.items()],
         on_select=ao_escolher_pagamento,
         expand=True,
@@ -334,7 +356,9 @@ def dividas_view(page, session):
         # Data de vencimento (despesa) ou de recebimento (receita)
         titulo_data.value = "Data de recebimento" if eh_receita else "Data de vencimento"
 
-        # Receita não usa cartão.
+        # Receita não usa cartão nem meta.
+        box_meta.visible = False
+        seletor_meta.value = SEM_META
         seletor_pagamento.value = CONTA
         box_pagamento.visible = bool(cartoes) and not eh_receita
 
@@ -424,6 +448,10 @@ def dividas_view(page, session):
                 ja_pago=bool(switch_pago.value),
                 valor_e_total=bool(switch_total.value),
                 cartao=cartoes.get(seletor_pagamento.value) if not eh_receita else None,
+                meta_id=(
+                    int(seletor_meta.value)
+                    if box_meta.visible and seletor_meta.value in metas else None
+                ),
             )
         except ErroDeValidacao as erro:
             avisar(str(erro), ft.Colors.RED)
@@ -476,8 +504,9 @@ def dividas_view(page, session):
             seletor_tipo,
             box_input_nome,
             box_input_valor,
-            box_sempre,
             box_pagamento,
+            box_sempre,
+            box_meta,
             botao_data,
             botao_categoria,
             repetir_divida,

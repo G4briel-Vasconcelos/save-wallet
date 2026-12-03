@@ -59,6 +59,9 @@ class Produto(Base):
     cartao_id = Column(Integer, ForeignKey("cartao.id"), index=True)
     data_compra = Column(Date)
 
+    # Dinheiro guardado numa meta (despesa) ou resgatado dela (receita).
+    meta_id = Column(Integer, ForeignKey("meta.id"), index=True)
+
     @property
     def eh_despesa(self):
         return self.tipo == TIPO_DESPESA
@@ -75,6 +78,20 @@ class Cartao(Base):
     dia_vencimento = Column(Integer, nullable=False)
     limite = Column("limite_centavos", Centavos)  # opcional
     ativo = Column(Boolean, default=True)
+
+
+class Meta(Base):
+    """Meta de economia. tipo: "objetivo" (valor e prazo) ou "reserva" (de emergência)."""
+
+    __tablename__ = "meta"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    nome = Column(String, nullable=False)
+    tipo = Column(String, nullable=False, default="objetivo")
+    valor_alvo = Column("valor_alvo_centavos", Centavos)  # reserva: vazio = calculado
+    prazo = Column(Date)
+    meses_reserva = Column(Integer)  # só reserva: quantos meses de custo essencial
+    ativa = Column(Boolean, default=True)
 
 
 class Configuracao(Base):

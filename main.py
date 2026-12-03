@@ -10,6 +10,7 @@ from core.cartoes import interpretar_rota_da_fatura
 from views.cartoes import cartoes_view
 from views.detalhes_divida import detalhes_view
 from views.fatura import fatura_view
+from views.metas import metas_view
 from views.editar_divida import editar_view
 from views.graficos import mostrar_graficos
 from views.home import home_view
@@ -74,12 +75,19 @@ def criar_view_erro(ao_voltar):
 def construir_view(page, session, rota):
     """Devolve a tela da rota, ou None se a rota não existir."""
     if rota == "/":
+        # Mesmo padrão das outras telas: barra vermelha no topo e fundo claro.
         return ft.View(
             route="/",
-            controls=[home_view(page, session)],
-            navigation_bar=criar_barra_nav(page, 0),
-            vertical_alignment=ft.MainAxisAlignment.START,
             padding=0,
+            bgcolor=ft.Colors.GREY_50,
+            appbar=ft.AppBar(
+                title=ft.Text("Save Wallet", weight="bold"),
+                center_title=True,
+                bgcolor=ft.Colors.RED_ACCENT_700,
+                color="white",
+            ),
+            controls=[ft.Container(content=home_view(page, session), padding=12, expand=True)],
+            navigation_bar=criar_barra_nav(page, 0),
         )
 
     if rota == "/calendario":
@@ -102,6 +110,9 @@ def construir_view(page, session, rota):
 
     if rota == "/cartoes":
         return cartoes_view(page, session)
+
+    if rota == "/metas":
+        return metas_view(page, session)
 
     if rota.startswith("/fatura/"):
         cartao_id, vencimento = interpretar_rota_da_fatura(rota)

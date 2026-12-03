@@ -127,4 +127,4 @@ def test_banco_novo_nao_faz_backup(tmp_path):
     con = sqlite3.connect(caminho)
     colunas = {r[1] for r in con.execute('PRAGMA table_info("Produto")')}
     assert "valor_centavos" in colunas and "preco" not in colunas
-    assert {"cartao_id", "data_compra"} <= colunas
+    assert {"cartao_id", "data_compra", "meta_id"} <= colunas

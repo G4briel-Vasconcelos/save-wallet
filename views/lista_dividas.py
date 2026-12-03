@@ -5,9 +5,10 @@ from sqlalchemy import or_
 
 from components.components import criar_divida
 from core import financeiro
-from core.mes import mes_anterior, mes_atual, mes_seguinte, rotulo_mes
+from core.mes import mes_atual
 from core.models import Produto
 from core.utils import TIPO_DESPESA, TIPO_RECEITA, formatar_moeda
+from views.seletor_mes import seletor_de_mes
 
 # Mês que está sendo olhado. Fica guardado aqui (e não dentro da função) para a lista
 # continuar no mesmo mês depois de abrir um lançamento (detalhes/editar) e voltar.
@@ -21,7 +22,6 @@ def lista_divida(page, session):
 
     divida_list = ft.ListView(expand=True, spacing=10, padding=10)
 
-    texto_total = ft.Text("Saldo em conta: R$ 0,00", size=20, weight="bold")
     texto_info = ft.Text("", size=12, color=ft.Colors.GREY_600)
 
     # Filtro de tipo/situação ativo (combina com o mês). Guardado para a lista
@@ -55,46 +55,19 @@ def lista_divida(page, session):
     )
 
     # ---------------- NAVEGAÇÃO POR MÊS ----------------
-    label_mes = ft.Text("", size=16, weight="bold")
+    # Mesmo seletor do Calendário: setas, toque no nome para escolher mês/ano
+    # e "Mês atual" para voltar ao mês de hoje.
+    caixa_seletor = ft.Container()
 
-    def ir_mes_anterior(e):
-        _mes_escolhido["valor"] = mes_anterior(*_mes_escolhido["valor"])
-        recarregar()
-
-    def ir_mes_seguinte(e):
-        _mes_escolhido["valor"] = mes_seguinte(*_mes_escolhido["valor"])
+    def ir_para_mes(ano, mes):
+        _mes_escolhido["valor"] = (ano, mes)
         recarregar()
 
     def ir_mes_atual(e):
         _mes_escolhido["valor"] = mes_atual()
         recarregar()
 
-    seletor_mes = ft.Row(
-        [
-            ft.IconButton(
-                icon=ft.Icons.CHEVRON_LEFT,
-                tooltip="Mês anterior",
-                on_click=ir_mes_anterior,
-            ),
-            ft.TextButton(
-                content=label_mes,
-                tooltip="Voltar ao mês atual",
-                on_click=ir_mes_atual,
-            ),
-            ft.IconButton(
-                icon=ft.Icons.CHEVRON_RIGHT,
-                tooltip="Próximo mês",
-                on_click=ir_mes_seguinte,
-            ),
-        ],
-        alignment=ft.MainAxisAlignment.CENTER,
-    )
-
     # ---------------- LISTA ----------------
-    def atualizar_total():
-        saldo = financeiro.saldo_em_caixa(session)
-        texto_total.value = f"Saldo em conta: {formatar_moeda(saldo)}"
-
     def criar_card_divida(produto):
         async def abrir_detalhes(e):
             await page.push_route(f"/detalhes/{produto.id}")
@@ -117,7 +90,9 @@ def lista_divida(page, session):
         """Redesenha a lista com o mês escolhido + o filtro ativo."""
         ano, mes = _mes_escolhido["valor"]
         inicio, fim = financeiro.intervalo_do_mes(ano, mes)
-        label_mes.value = rotulo_mes(ano, mes)
+        caixa_seletor.content = seletor_de_mes(
+            page, ano, mes, ir_para_mes, texto_atalho="Mês atual", ao_atalho=ir_mes_atual
+        )
 
         query = session.query(Produto).filter(
             Produto.data_vencimento >= inicio,
@@ -157,7 +132,6 @@ def lista_divida(page, session):
         )
 
         texto_info.value = f"{len(produtos)} transação(ões) · {estado['nome']}"
-        atualizar_total()
         page.update()
 
     def definir_filtro(filtro, nome):
@@ -206,7 +180,7 @@ def lista_divida(page, session):
     )
 
     layout = ft.Column(
-        [texto_total, seletor_mes, resumo_mes, texto_info, filtros_row, divida_list],
+        [caixa_seletor, resumo_mes, texto_info, filtros_row, divida_list],
         spacing=10,
         expand=True,
     )
