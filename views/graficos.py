@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import extract
 
 from core import financeiro
+from core.formatacao import formatar_percentual
 from core.models import Produto
 from core.utils import (
     COR_CATEGORIA_PADRAO,
@@ -15,6 +16,31 @@ from core.utils import (
     SUBCATEGORIAS,
     formatar_moeda,
 )
+
+
+# Paleta do app (a mesma das telas de gastos, home e cadastro): fundo claro,
+# cards brancos com sombra suave, vermelho para despesa e verde para receita.
+COR_DESPESA = ft.Colors.RED_ACCENT_700
+COR_RECEITA = ft.Colors.GREEN_700
+COR_CARD = ft.Colors.WHITE
+COR_TEXTO = ft.Colors.BLACK
+COR_TEXTO_SUAVE = ft.Colors.GREY_600
+COR_CHIP_INATIVO = ft.Colors.GREY_200
+
+ALTURA_BARRAS = 180
+LARGURA_BARRA = 16
+# Fatias menores que isso não ganham rótulo no anel (ficariam coladas umas nas outras);
+# o percentual de todas as categorias continua na legenda.
+LIMITE_PERCENTUAL_NO_ANEL = 3
+
+
+def sombra_card():
+    """Mesma sombra dos cards da lista de gastos."""
+    return ft.BoxShadow(
+        blur_radius=10,
+        color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+        offset=ft.Offset(0, 4),
+    )
 
 
 MESES = {
@@ -59,11 +85,47 @@ def criar_legenda(cor: str, texto: str):
     return ft.Row(
         controls=[
             ft.Container(width=10, height=10, bgcolor=cor, border_radius=5),
-            ft.Text(texto, size=12, color=ft.Colors.WHITE_70, weight="w500"),
+            ft.Text(texto, size=12, color=ft.Colors.GREY_800, weight="w500"),
         ],
         spacing=6,
         tight=True,
     )
+
+
+def criar_fatia_donut(valor: float, cor: str, percentual: float):
+    """
+    Fatia do donut com o percentual FORA do anel, em texto escuro.
+
+    Fatias abaixo de LIMITE_PERCENTUAL_NO_ANEL ficam sem rótulo no anel (o percentual
+    delas está na legenda). Se a versão do flet_charts não tiver `title_position`,
+    cai para o texto branco dentro da fatia, só nas fatias grandes.
+    """
+    argumentos = dict(
+        value=valor,
+        color=cor,
+        radius=30,
+        title=(
+            formatar_percentual(percentual)
+            if percentual >= LIMITE_PERCENTUAL_NO_ANEL
+            else ""
+        ),
+        title_style=ft.TextStyle(
+            size=12,
+            weight=ft.FontWeight.BOLD,
+            color=COR_TEXTO,
+        ),
+    )
+
+    try:
+        return fch.PieChartSection(title_position=1.45, **argumentos)
+    except TypeError:
+        argumentos["title"] = formatar_percentual(percentual) if percentual >= 7 else ""
+        argumentos["title_style"] = ft.TextStyle(
+            size=12,
+            weight=ft.FontWeight.BOLD,
+            color=ft.Colors.WHITE,
+        )
+        return fch.PieChartSection(**argumentos)
 
 
 def criar_card_resumo(titulo: str, valor: str, cor: str, icone):
@@ -75,12 +137,8 @@ def criar_card_resumo(titulo: str, valor: str, cor: str, icone):
         expand=True,
         padding=16,
         border_radius=22,
-        bgcolor="#111827",
-        shadow=ft.BoxShadow(
-            blur_radius=14,
-            color=ft.Colors.with_opacity(0.16, ft.Colors.BLACK),
-            offset=ft.Offset(0, 6),
-        ),
+        bgcolor=COR_CARD,
+        shadow=sombra_card(),
         content=ft.Row(
             controls=[
                 ft.Container(
@@ -100,13 +158,13 @@ def criar_card_resumo(titulo: str, valor: str, cor: str, icone):
                         ft.Text(
                             titulo,
                             size=12,
-                            color=ft.Colors.WHITE_54,
+                            color=COR_TEXTO_SUAVE,
                             weight="bold",
                         ),
                         ft.Text(
                             valor,
                             size=17,
-                            color="white",
+                            color=COR_TEXTO,
                             weight="w800",
                         ),
                     ],
@@ -152,23 +210,15 @@ def mostrar_graficos(page: ft.Page, session):
     grafico_evolucao_container = ft.Container(
         padding=15,
         border_radius=24,
-        bgcolor="#111827",
-        shadow=ft.BoxShadow(
-            blur_radius=18,
-            color=ft.Colors.with_opacity(0.18, ft.Colors.BLACK),
-            offset=ft.Offset(0, 8),
-        ),
+        bgcolor=COR_CARD,
+        shadow=sombra_card(),
     )
 
     grafico_categoria_container = ft.Container(
         padding=15,
         border_radius=24,
-        bgcolor="#111827",
-        shadow=ft.BoxShadow(
-            blur_radius=18,
-            color=ft.Colors.with_opacity(0.18, ft.Colors.BLACK),
-            offset=ft.Offset(0, 8),
-        ),
+        bgcolor=COR_CARD,
+        shadow=sombra_card(),
     )
 
     filtros_meses = ft.Row(
@@ -191,14 +241,14 @@ def mostrar_graficos(page: ft.Page, session):
         "Categorias do mês",
         size=18,
         weight="bold",
-        color="white",
+        color=COR_TEXTO,
     )
 
     titulo_lista = ft.Text(
         "Transações do mês",
         size=18,
         weight="bold",
-        color="white",
+        color=COR_TEXTO,
     )
 
     # ============================================================
@@ -297,7 +347,7 @@ def mostrar_graficos(page: ft.Page, session):
         texto: str,
         selecionado: bool,
         on_click,
-        cor_ativa: str = "#EF4444",
+        cor_ativa: str = COR_DESPESA,
     ):
         """
         Chip clicável reutilizável.
@@ -306,13 +356,13 @@ def mostrar_graficos(page: ft.Page, session):
         return ft.Container(
             content=ft.Text(
                 texto,
-                color="white" if selecionado else ft.Colors.WHITE_70,
+                color=ft.Colors.WHITE if selecionado else ft.Colors.GREY_800,
                 weight="bold",
                 size=13,
             ),
             padding=ft.Padding.symmetric(horizontal=16, vertical=10),
             border_radius=30,
-            bgcolor=cor_ativa if selecionado else "#1F2937",
+            bgcolor=cor_ativa if selecionado else COR_CHIP_INATIVO,
             ink=True,
             on_click=on_click,
         )
@@ -330,6 +380,7 @@ def mostrar_graficos(page: ft.Page, session):
 
         renderizar_resumo()
         renderizar_filtros_meses()
+        renderizar_grafico_evolucao()
         renderizar_grafico_categoria(dados_categoria)
         renderizar_filtros_categorias(dados_categoria)
         renderizar_lista_transacoes()
@@ -379,7 +430,7 @@ def mostrar_graficos(page: ft.Page, session):
 
         resumo = calcular_resumo_mes()
 
-        resultado_cor = "#22C55E" if resumo.resultado_previsto >= 0 else "#EF4444"
+        resultado_cor = COR_RECEITA if resumo.resultado_previsto >= 0 else COR_DESPESA
 
         cards_resumo.controls.clear()
 
@@ -391,7 +442,7 @@ def mostrar_graficos(page: ft.Page, session):
                         criar_card_resumo(
                             titulo="Receitas",
                             valor=formatar_moeda(resumo.receitas_previstas),
-                            cor="#22C55E",
+                            cor=COR_RECEITA,
                             icone=ft.Icons.TRENDING_UP,
                         )
                     ],
@@ -402,7 +453,7 @@ def mostrar_graficos(page: ft.Page, session):
                         criar_card_resumo(
                             titulo="Despesas",
                             valor=formatar_moeda(resumo.despesas_previstas),
-                            cor="#EF4444",
+                            cor=COR_DESPESA,
                             icone=ft.Icons.TRENDING_DOWN,
                         )
                     ],
@@ -426,7 +477,7 @@ def mostrar_graficos(page: ft.Page, session):
                             f"  •  Pago {formatar_moeda(resumo.despesas_pagas)}"
                             f"  •  A pagar {formatar_moeda(resumo.despesas_pendentes)}",
                             size=12,
-                            color=ft.Colors.WHITE_54,
+                            color=COR_TEXTO_SUAVE,
                         )
                     ],
                 ),
@@ -446,7 +497,7 @@ def mostrar_graficos(page: ft.Page, session):
                     texto=nome_mes,
                     selecionado=estado["mes"] == numero_mes,
                     on_click=lambda e, mes=numero_mes: selecionar_mes(mes),
-                    cor_ativa="#EF4444",
+                    cor_ativa=COR_DESPESA,
                 )
             )
 
@@ -465,7 +516,7 @@ def mostrar_graficos(page: ft.Page, session):
                 texto="Todas",
                 selecionado=estado["categoria"] is None,
                 on_click=lambda e: selecionar_categoria(None),
-                cor_ativa="#EF4444",
+                cor_ativa=COR_DESPESA,
             )
         )
 
@@ -475,15 +526,17 @@ def mostrar_graficos(page: ft.Page, session):
                     texto=categoria,
                     selecionado=estado["categoria"] == categoria,
                     on_click=lambda e, cat=categoria: selecionar_categoria(cat),
-                    cor_ativa="#EF4444",
+                    cor_ativa=COR_DESPESA,
                 )
             )
 
     def renderizar_grafico_evolucao():
         """
         Barras empilhadas: gasto de cada mês dividido por prioridade.
-        Título e legenda são controles do Flet, fora do gráfico, então
-        nunca ficam um em cima do outro.
+
+        Feito só com Container/Column do Flet (sem fch.BarChart), para renderizar igual
+        em qualquer plataforma. Tocar numa barra seleciona o mês, como os chips; o
+        detalhe do mês selecionado aparece embaixo do gráfico.
         """
 
         dados = buscar_gastos_por_mes_e_subcategoria()
@@ -492,7 +545,7 @@ def mostrar_graficos(page: ft.Page, session):
             f"Evolução dos gastos em {estado['ano']}",
             size=18,
             weight="bold",
-            color="white",
+            color=COR_TEXTO,
         )
 
         legenda = ft.Row(
@@ -520,7 +573,7 @@ def mostrar_graficos(page: ft.Page, session):
                         alignment=ft.Alignment.CENTER,
                         content=ft.Text(
                             "Nenhum gasto encontrado neste ano.",
-                            color=ft.Colors.WHITE_54,
+                            color=COR_TEXTO_SUAVE,
                             size=14,
                         ),
                     ),
@@ -531,7 +584,7 @@ def mostrar_graficos(page: ft.Page, session):
 
         topo = teto_agradavel(maior_total * 1.05)
 
-        grupos = []
+        colunas = []
 
         for mes in range(1, 13):
             gastos_do_mes = dados.get(mes, {})
@@ -541,99 +594,96 @@ def mostrar_graficos(page: ft.Page, session):
                 sub for sub in gastos_do_mes if sub not in SUBCATEGORIAS
             ]
 
-            acumulado = 0.0
-            fatias = []
-            linhas_tooltip = [MESES[mes]]
+            # A Column desenha de cima para baixo e a barra fica colada embaixo;
+            # por isso a ordem é invertida (a primeira prioridade fica na base).
+            segmentos = []
 
-            for sub in ordem:
+            for sub in reversed(ordem):
                 valor = gastos_do_mes.get(sub, 0)
 
                 if valor <= 0:
                     continue
 
-                fatias.append(
-                    fch.BarChartRodStackItem(
-                        from_y=acumulado,
-                        to_y=acumulado + valor,
-                        color=CORES_SUBCATEGORIAS.get(sub, COR_CATEGORIA_PADRAO),
+                segmentos.append(
+                    ft.Container(
+                        width=LARGURA_BARRA,
+                        height=max(valor / topo * ALTURA_BARRAS, 2),
+                        bgcolor=CORES_SUBCATEGORIAS.get(sub, COR_CATEGORIA_PADRAO),
                     )
                 )
-                linhas_tooltip.append(f"{sub}: {formatar_moeda(valor)}")
-                acumulado += valor
 
-            if acumulado > 0:
-                linhas_tooltip.append(f"Total: {formatar_moeda(acumulado)}")
+            selecionado = estado["mes"] == mes
 
-            grupos.append(
-                fch.BarChartGroup(
-                    x=mes - 1,
-                    rods=[
-                        fch.BarChartRod(
-                            from_y=0,
-                            to_y=acumulado,
-                            width=14,
-                            color=CORES_SUBCATEGORIAS["Essencial"],
-                            border_radius=4,
-                            stack_items=fatias,
-                            tooltip=fch.BarChartRodTooltip("\n".join(linhas_tooltip)),
-                        )
-                    ],
+            colunas.append(
+                ft.Container(
+                    expand=True,
+                    ink=True,
+                    on_click=lambda e, m=mes: selecionar_mes(m),
+                    content=ft.Column(
+                        controls=[
+                            ft.Column(
+                                controls=segmentos,
+                                height=ALTURA_BARRAS,
+                                spacing=0,
+                                alignment=ft.MainAxisAlignment.END,
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            ft.Container(
+                                padding=ft.Padding.symmetric(horizontal=4, vertical=2),
+                                border_radius=8,
+                                bgcolor=COR_DESPESA if selecionado else None,
+                                content=ft.Text(
+                                    MESES[mes],
+                                    size=10,
+                                    weight="bold" if selecionado else "w500",
+                                    color=ft.Colors.WHITE if selecionado else COR_TEXTO_SUAVE,
+                                ),
+                            ),
+                        ],
+                        spacing=4,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
                 )
             )
 
-        passos = 4
+        # Régua do eixo Y: topo, metade e zero (alinhadas com a altura das barras).
+        regua = ft.Column(
+            controls=[
+                ft.Text(formatar_compacto(topo), size=10, color=COR_TEXTO_SUAVE),
+                ft.Text(formatar_compacto(topo / 2), size=10, color=COR_TEXTO_SUAVE),
+                ft.Text("0", size=10, color=COR_TEXTO_SUAVE),
+            ],
+            height=ALTURA_BARRAS,
+            width=30,
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            horizontal_alignment=ft.CrossAxisAlignment.END,
+        )
 
-        grafico = fch.BarChart(
-            groups=grupos,
-            min_y=0,
-            max_y=topo,
-            interactive=True,
-            expand=True,
-            horizontal_grid_lines=fch.ChartGridLines(
-                color=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
-                width=1,
-            ),
-            tooltip=fch.BarChartTooltip(
-                bgcolor="#1F2937",
-                border_radius=ft.BorderRadius.all(10),
-            ),
-            left_axis=fch.ChartAxis(
-                label_size=40,
-                labels=[
-                    fch.ChartAxisLabel(
-                        value=topo * i / passos,
-                        label=ft.Text(
-                            formatar_compacto(topo * i / passos),
-                            size=10,
-                            color=ft.Colors.WHITE_54,
-                        ),
-                    )
-                    for i in range(passos + 1)
-                ],
-            ),
-            bottom_axis=fch.ChartAxis(
-                label_size=26,
-                labels=[
-                    fch.ChartAxisLabel(
-                        value=numero - 1,
-                        label=ft.Text(
-                            nome,
-                            size=10,
-                            color=ft.Colors.WHITE_54,
-                        ),
-                    )
-                    for numero, nome in MESES.items()
-                ],
-            ),
-            right_axis=fch.ChartAxis(show_labels=False),
-            top_axis=fch.ChartAxis(show_labels=False),
+        # Detalhe do mês selecionado (substitui o tooltip do gráfico).
+        gastos_sel = dados.get(estado["mes"], {})
+        partes = [
+            f"{sub}: {formatar_moeda(valor)}"
+            for sub, valor in gastos_sel.items()
+            if valor > 0
+        ]
+        detalhe = ft.Text(
+            f"{MESES[estado['mes']]}: "
+            + ("  •  ".join(partes + [f"Total {formatar_moeda(totais[estado['mes']])}"])
+               if partes else "sem gastos"),
+            size=12,
+            color=COR_TEXTO_SUAVE,
         )
 
         grafico_evolucao_container.content = ft.Column(
             controls=[
                 titulo,
                 legenda,
-                ft.Container(content=grafico, height=260),
+                ft.Row(
+                    controls=[regua, *colunas],
+                    spacing=2,
+                    vertical_alignment=ft.CrossAxisAlignment.START,
+                ),
+                detalhe,
             ],
             spacing=12,
         )
@@ -660,11 +710,11 @@ def mostrar_graficos(page: ft.Page, session):
                         ft.Icon(
                             ft.Icons.PIE_CHART_OUTLINE,
                             size=54,
-                            color=ft.Colors.WHITE_24,
+                            color=ft.Colors.GREY_400,
                         ),
                         ft.Text(
                             "Nenhum gasto encontrado para este mês.",
-                            color=ft.Colors.WHITE_54,
+                            color=COR_TEXTO_SUAVE,
                             size=16,
                             text_align=ft.TextAlign.CENTER,
                         ),
@@ -684,58 +734,55 @@ def mostrar_graficos(page: ft.Page, session):
             cor = CORES_CATEGORIAS.get(nome, COR_CATEGORIA_PADRAO)
             percentual = valor / total_mes * 100
 
-            secoes.append(
-                fch.PieChartSection(
-                    value=valor,
-                    # Fatias muito pequenas ficam sem texto para não embolar.
-                    title=f"{percentual:.0f}%" if percentual >= 7 else "",
-                    title_style=ft.TextStyle(
-                        size=12,
-                        weight=ft.FontWeight.BOLD,
-                        color=ft.Colors.WHITE,
-                    ),
-                    color=cor,
-                    radius=38,
-                )
-            )
+            secoes.append(criar_fatia_donut(valor, cor, percentual))
 
             linhas_legenda.append(
                 ft.Row(
                     controls=[
-                        criar_legenda(cor, nome),
+                        ft.Container(content=criar_legenda(cor, nome), expand=True),
+                        ft.Text(
+                            formatar_percentual(percentual),
+                            size=12,
+                            color=COR_TEXTO_SUAVE,
+                            weight="bold",
+                            width=56,
+                            text_align=ft.TextAlign.RIGHT,
+                        ),
                         ft.Text(
                             formatar_moeda(valor),
                             size=12,
-                            color="white",
+                            color=COR_TEXTO,
                             weight="bold",
+                            width=96,
+                            text_align=ft.TextAlign.RIGHT,
                         ),
                     ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 )
             )
 
         donut = fch.PieChart(
             sections=secoes,
             sections_space=2,
-            center_space_radius=62,
+            center_space_radius=48,
             expand=True,
         )
 
         grafico_categoria_container.content = ft.Column(
             controls=[
-                ft.Container(content=donut, height=200),
+                ft.Container(content=donut, height=230),
                 ft.Row(
                     controls=[
                         ft.Text(
                             "Total do mês",
                             size=13,
-                            color=ft.Colors.WHITE_54,
+                            color=COR_TEXTO_SUAVE,
                             weight="bold",
                         ),
                         ft.Text(
                             formatar_moeda(total_mes),
                             size=16,
-                            color="white",
+                            color=COR_TEXTO,
                             weight="w800",
                         ),
                     ],
@@ -743,7 +790,7 @@ def mostrar_graficos(page: ft.Page, session):
                 ),
                 ft.Divider(
                     height=1,
-                    color=ft.Colors.with_opacity(0.1, ft.Colors.WHITE),
+                    color=ft.Colors.with_opacity(0.1, ft.Colors.BLACK),
                 ),
                 ft.Column(controls=linhas_legenda, spacing=8),
             ],
@@ -773,7 +820,7 @@ def mostrar_graficos(page: ft.Page, session):
                     alignment=ft.Alignment.CENTER,
                     content=ft.Text(
                         "Nenhuma transação encontrada para este filtro.",
-                        color=ft.Colors.WHITE_54,
+                        color=COR_TEXTO_SUAVE,
                         size=15,
                     ),
                 )
@@ -793,16 +840,8 @@ def mostrar_graficos(page: ft.Page, session):
                 ft.Container(
                     padding=15,
                     border_radius=18,
-                    bgcolor="#111827",
-                    border=ft.Border.all(
-                        1,
-                        ft.Colors.with_opacity(0.06, ft.Colors.WHITE),
-                    ),
-                    shadow=ft.BoxShadow(
-                        blur_radius=10,
-                        color=ft.Colors.with_opacity(0.12, ft.Colors.BLACK),
-                        offset=ft.Offset(0, 4),
-                    ),
+                    bgcolor=COR_CARD,
+                    shadow=sombra_card(),
                     content=ft.Row(
                         controls=[
                             ft.Container(
@@ -811,7 +850,7 @@ def mostrar_graficos(page: ft.Page, session):
                                 alignment=ft.Alignment.CENTER,
                                 content=ft.Icon(
                                     item.icone_nome,
-                                    color="white",
+                                    color=ft.Colors.WHITE,
                                     size=21,
                                 ),
                                 bgcolor=item.icone_cor,
@@ -821,7 +860,7 @@ def mostrar_graficos(page: ft.Page, session):
                                 controls=[
                                     ft.Text(
                                         item.titulo or "Sem título",
-                                        color="white",
+                                        color=COR_TEXTO,
                                         weight="bold",
                                         size=15,
                                     ),
@@ -829,7 +868,7 @@ def mostrar_graficos(page: ft.Page, session):
                                         f"{item.categoria or 'Sem categoria'} • "
                                         f"{item.sub_categoria or 'Sem subcategoria'} • "
                                         f"{data_formatada}",
-                                        color=ft.Colors.WHITE_54,
+                                        color=COR_TEXTO_SUAVE,
                                         size=12,
                                     ),
                                 ],
@@ -838,7 +877,7 @@ def mostrar_graficos(page: ft.Page, session):
                             ),
                             ft.Text(
                                 formatar_moeda(valor),
-                                color="#EF4444",
+                                color=COR_DESPESA,
                                 weight="w800",
                                 size=14,
                             ),
@@ -884,12 +923,12 @@ def mostrar_graficos(page: ft.Page, session):
             for ano in anos_disponiveis
         ],
         on_select=trocar_ano,
-        bgcolor="#111827",
-        color="white",
-        border_color="#374151",
-        focused_border_color="#EF4444",
-        label_style=ft.TextStyle(color=ft.Colors.WHITE_70),
-        text_style=ft.TextStyle(color="white"),
+        bgcolor=ft.Colors.WHITE,
+        color=ft.Colors.BLACK,
+        border_color=ft.Colors.GREY_400,
+        focused_border_color=COR_DESPESA,
+        label_style=ft.TextStyle(color=ft.Colors.GREY_700),
+        text_style=ft.TextStyle(color=ft.Colors.BLACK),
     )
 
     # ============================================================
@@ -903,9 +942,8 @@ def mostrar_graficos(page: ft.Page, session):
     # ============================================================
 
     layout = ft.Container(
-        padding=25,
+        padding=15,
         expand=True,
-        bgcolor="#0B1120",
         content=ft.Column(
             controls=[
                 ft.Row(
@@ -916,12 +954,12 @@ def mostrar_graficos(page: ft.Page, session):
                                     "Análise Financeira",
                                     size=26,
                                     weight="w900",
-                                    color="white",
+                                    color=COR_TEXTO,
                                 ),
                                 ft.Text(
                                     "Acompanhe seus gastos por mês, categoria e prioridade.",
                                     size=13,
-                                    color=ft.Colors.WHITE_54,
+                                    color=COR_TEXTO_SUAVE,
                                 ),
                             ],
                             spacing=2,
@@ -939,7 +977,7 @@ def mostrar_graficos(page: ft.Page, session):
                     "Selecione o mês",
                     size=15,
                     weight="bold",
-                    color="white",
+                    color=COR_TEXTO,
                 ),
 
                 ft.Container(
@@ -950,8 +988,6 @@ def mostrar_graficos(page: ft.Page, session):
                 grafico_evolucao_container,
 
                 titulo_categoria,
-
-                
 
                 grafico_categoria_container,
 
@@ -966,12 +1002,7 @@ def mostrar_graficos(page: ft.Page, session):
                     content=lista_transacoes,
                     height=340,
                     border_radius=24,
-                    bgcolor="#0F172A",
                     padding=10,
-                    border=ft.Border.all(
-                        1,
-                        ft.Colors.with_opacity(0.05, ft.Colors.WHITE),
-                    ),
                 ),
             ],
             spacing=18,

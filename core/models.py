@@ -65,6 +65,15 @@ class Produto(Base):
         return mapeamento.get(tipo_limpo, ft.Colors.GREY_400)
 
 
+class Configuracao(Base):
+    """Pares chave/valor do app (ex.: o saldo inicial). Tabela nova: o create_all a cria."""
+
+    __tablename__ = "configuracao"
+
+    chave = Column(String, primary_key=True)
+    valor = Column(String)
+
+
 @event.listens_for(Produto, "before_insert")
 @event.listens_for(Produto, "before_update")
 def _garantir_sinal_do_valor(mapper, connection, produto):

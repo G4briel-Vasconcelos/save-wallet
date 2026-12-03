@@ -19,9 +19,24 @@ Previsto (visão completa do período):
   - todas as receitas e todas as despesas com data dentro do período,
     pagas ou não, recebidas ou não.
 
-Saldo em caixa  = receitas recebidas - despesas pagas
+Saldo em caixa  = saldo inicial + receitas recebidas - despesas pagas
 Resultado do mês (previsto)  = receitas previstas - despesas previstas
 Resultado do mês (realizado) = receitas recebidas - despesas pagas
+
+SALDO INICIAL
+-------------
+Valor de partida, guardado na tabela `configuracao`. Serve para o saldo do app
+bater com o saldo real da conta: a pessoa informa quanto tem agora e o app
+calcula o saldo inicial que faz os números fecharem (ajustar_saldo_para).
+
+QUANTO POSSO GASTAR (disponível)
+--------------------------------
+Disponível = saldo em caixa - despesas pendentes que vencem antes do horizonte.
+  - horizonte = data da próxima receita futura (se estiver a até
+    MAX_DIAS_HORIZONTE dias); senão, o fim do mês corrente;
+  - contas vencidas e ainda não pagas (de qualquer data) entram no total;
+  - contas que vencem no próprio dia da próxima renda não entram: a renda
+    cobre essas contas.
 
 VENCIMENTOS (calendário e alertas)
 ----------------------------------
@@ -44,9 +59,10 @@ O módulo está dividido em duas partes:
   2. consultas, que buscam as linhas no banco e chamam as regras.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from core.utils import TIPO_DESPESA, TIPO_RECEITA
 
@@ -83,9 +99,9 @@ class ResumoPeriodo:
 # 1) REGRAS PURAS (trabalham sobre linhas: tipo, preco, pago, data)
 # ======================================================================
 
-def calcular_saldo_em_caixa(linhas, ate: date) -> Decimal:
-    """Receitas recebidas até `ate` menos despesas pagas."""
-    total = ZERO
+def calcular_saldo_em_caixa(linhas, ate: date, saldo_inicial: Decimal = ZERO) -> Decimal:
+    """Saldo inicial + receitas recebidas até `ate` - despesas pagas."""
+    total = saldo_inicial
 
     for tipo, preco, pago, data in linhas:
         valor = abs(para_decimal(preco))
@@ -138,6 +154,115 @@ def calcular_resumo(linhas, hoje: date) -> ResumoPeriodo:
         resultado_previsto=receitas_previstas - despesas_previstas,
         resultado_realizado=receitas_recebidas - despesas_pagas,
     )
+
+
+MAX_DIAS_HORIZONTE = 45
+
+
+@dataclass(frozen=True)
+class Disponivel:
+    """Resposta para "quanto posso gastar agora?"."""
+
+    saldo: Decimal
+    comprometido: Decimal   # despesas pendentes até o horizonte
+    livre: Decimal          # saldo - comprometido (pode ser negativo)
+    horizonte: date         # próxima renda, ou 1º dia do mês seguinte
+    ate_proxima_renda: bool  # True: horizonte é uma receita; False: fim do mês
+    dias: int               # dias de hoje até o horizonte (mínimo 1)
+    por_dia: Decimal        # livre / dias (zero se não sobra nada)
+
+
+def calcular_disponivel(
+    linhas,
+    hoje: date,
+    saldo_inicial: Decimal = ZERO,
+    max_dias: int = MAX_DIAS_HORIZONTE,
+) -> Disponivel:
+    """Quanto sobra do saldo depois das contas que vencem antes da próxima renda."""
+    linhas = list(linhas)
+    saldo = calcular_saldo_em_caixa(linhas, hoje, saldo_inicial)
+
+    futuras = [
+        data for tipo, _preco, _pago, data in linhas
+        if tipo == TIPO_RECEITA and data is not None and data > hoje
+    ]
+    proxima = min(futuras) if futuras else None
+
+    if proxima is not None and (proxima - hoje).days <= max_dias:
+        horizonte, ate_proxima_renda = proxima, True
+    else:
+        horizonte, ate_proxima_renda = intervalo_do_mes(hoje.year, hoje.month)[1], False
+
+    comprometido = ZERO
+    for tipo, preco, pago, data in linhas:
+        if tipo == TIPO_DESPESA and not pago and data is not None and data < horizonte:
+            comprometido += abs(para_decimal(preco))
+
+    livre = saldo - comprometido
+    dias = max((horizonte - hoje).days, 1)
+    por_dia = (livre / dias).quantize(CENTAVOS, rounding=ROUND_HALF_UP) if livre > 0 else ZERO
+
+    return Disponivel(
+        saldo=saldo,
+        comprometido=comprometido,
+        livre=livre,
+        horizonte=horizonte,
+        ate_proxima_renda=ate_proxima_renda,
+        dias=dias,
+        por_dia=por_dia,
+    )
+
+
+@dataclass(frozen=True)
+class Painel:
+    """Números da home, calculados a partir de uma única leitura do banco."""
+
+    saldo: Decimal
+    disponivel: Disponivel
+    resumo_mes: ResumoPeriodo
+
+
+def interpretar_valor(texto) -> Decimal:
+    """
+    Converte o que a pessoa digitou em Decimal (centavos). Aceita negativo.
+
+        '3200' '3.200,00' '3,200.00' 'R$ 3.200,00' '-150,5' '35.50'
+
+    Um único ponto com exatamente 3 dígitos depois ('1.234') é lido como milhar
+    (padrão brasileiro). Levanta ValueError se não der para entender.
+    """
+    if texto is None:
+        raise ValueError("valor vazio")
+
+    s = str(texto).replace("R$", "").replace("\u00a0", "").replace(" ", "").strip()
+    if not s:
+        raise ValueError("valor vazio")
+
+    negativo = s.startswith("-")
+    if negativo:
+        s = s[1:]
+
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):  # 1.234,56
+            s = s.replace(".", "").replace(",", ".")
+        else:                             # 1,234.56
+            s = s.replace(",", "")
+    elif "," in s:
+        if s.count(",") > 1:
+            raise ValueError("valor ambíguo")
+        s = s.replace(",", ".")
+    elif "." in s:
+        partes = s.split(".")
+        if len(partes) > 2 or (len(partes[-1]) == 3 and partes[0] not in ("", "0")):
+            s = s.replace(".", "")  # milhar
+
+    if not re.fullmatch(r"\d+(\.\d+)?", s):
+        raise ValueError(f"valor inválido: {texto!r}")
+
+    valor = Decimal(s).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+    if valor == 0:
+        return ZERO
+    return -valor if negativo else valor
 
 
 def somar_por_chave(itens) -> dict:
@@ -374,9 +499,85 @@ def _buscar(session, colunas, inicio=None, fim=None, tipo=None, pendentes=False)
 COLUNAS_BASE = ("tipo", "preco", "pago", "data_vencimento")
 
 
+CHAVE_SALDO_INICIAL = "saldo_inicial"
+
+
+def saldo_inicial(session) -> Decimal:
+    """Saldo de partida guardado em `configuracao` (zero se nunca foi definido)."""
+    from core.models import Configuracao
+
+    registro = session.get(Configuracao, CHAVE_SALDO_INICIAL)
+
+    if registro is None or not registro.valor:
+        return ZERO
+
+    try:
+        return para_decimal(registro.valor)
+    except (InvalidOperation, ValueError):
+        return ZERO
+
+
+def definir_saldo_inicial(session, valor) -> None:
+    """Grava o saldo inicial. Faz commit; em caso de erro, rollback e relança."""
+    from core.models import Configuracao
+
+    texto = str(para_decimal(valor))
+    registro = session.get(Configuracao, CHAVE_SALDO_INICIAL)
+
+    if registro is None:
+        session.add(Configuracao(chave=CHAVE_SALDO_INICIAL, valor=texto))
+    else:
+        registro.valor = texto
+
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+
+def ajustar_saldo_para(session, saldo_desejado, hoje: date = None) -> Decimal:
+    """
+    Faz o saldo em caixa ficar igual a `saldo_desejado` (o que a pessoa tem na
+    conta agora), recalculando o saldo inicial. Devolve o novo saldo inicial.
+    """
+    linhas = _buscar(session, COLUNAS_BASE)
+    sem_inicial = calcular_saldo_em_caixa(linhas, hoje or date.today())
+    novo_inicial = para_decimal(saldo_desejado) - sem_inicial
+    definir_saldo_inicial(session, novo_inicial)
+    return novo_inicial
+
+
 def saldo_em_caixa(session, ate: date = None) -> Decimal:
     """Saldo em caixa (realizado). É o valor mostrado na home e na lista de gastos."""
-    return calcular_saldo_em_caixa(_buscar(session, COLUNAS_BASE), ate or date.today())
+    return calcular_saldo_em_caixa(
+        _buscar(session, COLUNAS_BASE), ate or date.today(), saldo_inicial(session)
+    )
+
+
+def disponivel_para_gastar(session, hoje: date = None) -> Disponivel:
+    """Quanto dá para gastar até a próxima renda (ou até o fim do mês)."""
+    return calcular_disponivel(
+        _buscar(session, COLUNAS_BASE), hoje or date.today(), saldo_inicial(session)
+    )
+
+
+def painel_do_mes(session, hoje: date = None) -> Painel:
+    """Saldo, disponível e resumo do mês corrente com UMA leitura da tabela."""
+    hoje = hoje or date.today()
+    linhas = _buscar(session, COLUNAS_BASE)
+    inicial = saldo_inicial(session)
+
+    inicio, fim = intervalo_do_mes(hoje.year, hoje.month)
+    do_mes = [l for l in linhas if l[3] is not None and inicio <= l[3] < fim]
+
+    disponivel = calcular_disponivel(linhas, hoje, inicial)
+
+    return Painel(
+        saldo=disponivel.saldo,
+        disponivel=disponivel,
+        resumo_mes=calcular_resumo(do_mes, hoje),
+    )
 
 
 def a_pagar(session, inicio: date = None, fim: date = None) -> Decimal:

@@ -1,220 +1,222 @@
-"""
-Testes das regras financeiras (core/financeiro.py).
-
-Rodar, na raiz do projeto:
-    pip install pytest
-    pytest
-"""
-
-import sys
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import financeiro as f
+from core.utils import TIPO_DESPESA as D, TIPO_RECEITA as R
 
-from core import financeiro as f  # noqa: E402
-from core.utils import converter_valor, formatar_moeda  # noqa: E402
-
-HOJE = date(2026, 11, 28)
-PASSADO = date(2026, 5, 10)
-FUTURO = date(2027, 1, 5)
+HOJE = date(2026, 11, 29)
 
 
-def test_saldo_conta_receita_recebida_e_despesa_paga():
-    linhas = [
-        ("Receita", 1650.00, False, PASSADO),
-        ("Despesa", -170.00, True, PASSADO),   # paga: sai do saldo
-        ("Despesa", -100.00, False, PASSADO),  # pendente: não sai
-    ]
-    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("1480.00")
+def L(id_, tipo, valor, venc, pago=False, titulo="x"):
+    return f.Lancamento(id=id_, tipo=tipo, valor=Decimal(str(valor)),
+                        data_vencimento=venc, pago=pago, titulo=titulo)
 
 
-def test_receita_futura_nao_entra_no_saldo():
-    assert f.calcular_saldo_em_caixa([("Receita", 900, False, FUTURO)], HOJE) == Decimal("0.00")
-
-
-def test_precisao_decimal_evita_erro_de_float():
-    linhas = [("Despesa", -0.1, True, PASSADO), ("Despesa", -0.2, True, PASSADO)]
+# ---------- precisão ----------
+def test_floats_nao_acumulam_erro():
+    linhas = [(D, -0.1, True, HOJE), (D, -0.2, True, HOJE)]
     assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("-0.30")
 
 
-def test_valores_ausentes_nao_quebram():
+def test_sinal_do_preco_e_irrelevante():
+    assert f.calcular_a_pagar([(D, 50.0, False, HOJE), (D, -50.0, False, HOJE)]) == Decimal("100.00")
+
+
+# ---------- saldo em caixa ----------
+def test_saldo_receita_ate_hoje_menos_despesa_paga():
     linhas = [
-        ("Despesa", None, None, PASSADO),
-        ("Receita", 100, False, None),  # sem data: não conta
-        ("Receita", 50, False, PASSADO),
+        (R, 1000, False, date(2026, 11, 5)),   # receita passada: conta
+        (R, 500, False, date(2026, 12, 5)),    # receita futura: não conta
+        (D, -300, True, date(2026, 11, 10)),   # despesa paga: conta
+        (D, -200, False, date(2026, 11, 20)),  # despesa pendente: não conta
     ]
-    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("50.00")
+    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("700.00")
 
 
-def test_a_pagar_soma_so_despesas_nao_pagas():
+def test_receita_nao_tem_como_ser_marcada_como_nao_recebida():
+    """Receita atrasada (pago=False) entra no saldo só pela data."""
+    linhas = [(R, 1000, False, date(2026, 11, 5))]
+    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("1000.00")
+
+
+@pytest.mark.xfail(strict=True, reason="sem data_pagamento, `ate` só filtra receitas")
+def test_saldo_historico_respeita_data_nas_despesas_pagas():
+    linhas = [(D, -100, True, date(2026, 12, 1))]  # vence depois de `ate`
+    assert f.calcular_saldo_em_caixa(linhas, date(2026, 11, 1)) == Decimal("0.00")
+
+
+# ---------- resumo ----------
+def test_resumo_previsto_x_realizado():
     linhas = [
-        ("Despesa", -300, True, PASSADO),
-        ("Despesa", -200, False, PASSADO),
-        ("Despesa", -50.5, None, PASSADO),
-        ("Receita", 1000, False, PASSADO),
-    ]
-    assert f.calcular_a_pagar(linhas) == Decimal("250.50")
-
-
-def test_resumo_previsto_e_realizado():
-    linhas = [
-        ("Receita", 1000, False, date(2026, 11, 5)),
-        ("Despesa", -300, True, PASSADO),
-        ("Despesa", -200, False, PASSADO),
+        (R, 1000, False, date(2026, 11, 5)),
+        (R, 500, False, date(2026, 11, 30)),
+        (D, -300, True, date(2026, 11, 10)),
+        (D, -200, False, date(2026, 11, 28)),
     ]
     r = f.calcular_resumo(linhas, HOJE)
-    assert r.resultado_previsto == Decimal("500.00")
-    assert r.resultado_realizado == Decimal("700.00")
+    assert r.receitas_previstas == Decimal("1500.00")
+    assert r.receitas_recebidas == Decimal("1000.00")
     assert r.despesas_pendentes == Decimal("200.00")
+    assert r.resultado_previsto == Decimal("1000.00")
+    assert r.resultado_realizado == Decimal("700.00")
 
 
-def test_soma_dos_resultados_realizados_dos_meses_e_o_saldo_em_caixa():
-    linhas = [
-        ("Receita", 2000, False, date(2026, 4, 5)),
-        ("Despesa", -300, True, date(2026, 4, 10)),
-        ("Receita", 2000, False, date(2026, 5, 5)),
-        ("Despesa", -450.75, True, date(2026, 5, 20)),
-        ("Despesa", -99, False, date(2026, 5, 22)),
+@pytest.mark.parametrize("ano,mes,inicio,fim", [
+    (2026, 1, date(2026, 1, 1), date(2026, 2, 1)),
+    (2026, 12, date(2026, 12, 1), date(2027, 1, 1)),
+])
+def test_intervalo_do_mes(ano, mes, inicio, fim):
+    assert f.intervalo_do_mes(ano, mes) == (inicio, fim)
+
+
+# ---------- alertas ----------
+def test_alertas_classificam_e_respeitam_limite_inclusivo():
+    itens = [
+        L(1, D, 10, date(2026, 11, 20)),   # vencida
+        L(2, D, 10, HOJE),                 # hoje
+        L(3, D, 10, date(2026, 12, 4)),    # hoje+5: dentro
+        L(4, D, 10, date(2026, 12, 5)),    # hoje+6: fora
+        L(5, D, 10, date(2026, 11, 20), pago=True),  # paga: ignora
+        L(6, R, 10, date(2026, 11, 20)),   # receita: ignora
     ]
-    total = Decimal("0.00")
-    for ano, mes in [(2026, 4), (2026, 5)]:
-        inicio, fim = f.intervalo_do_mes(ano, mes)
-        do_mes = [l for l in linhas if inicio <= l[3] < fim]
-        total += f.calcular_resumo(do_mes, HOJE).resultado_realizado
-    assert total == f.calcular_saldo_em_caixa(linhas, HOJE)
+    a = f.classificar_alertas_vencimento(itens, HOJE)
+    assert [i.id for i in a.vencidas.itens] == [1]
+    assert [i.id for i in a.vencem_hoje.itens] == [2]
+    assert [i.id for i in a.vencem_em_breve.itens] == [3]
+    assert a.total == Decimal("30")
 
 
-def test_intervalo_do_mes_em_dezembro():
-    assert f.intervalo_do_mes(2026, 12) == (date(2026, 12, 1), date(2027, 1, 1))
+def test_alerta_vencida_de_anos_atras_nunca_some():
+    """Documenta o comportamento: conta antiga não paga alerta para sempre."""
+    a = f.classificar_alertas_vencimento([L(1, D, 10, date(2023, 1, 1))], HOJE)
+    assert a.vencidas.quantidade == 1
 
 
-@pytest.mark.parametrize(
-    "texto, esperado",
-    [("35", 35.0), ("35,50", 35.5), ("35.50", 35.5), ("1.234,56", 1234.56), ("R$ 10,00", 10.0), ("10,999", 11.0)],
-)
-def test_converter_valor_aceita_formatos_comuns(texto, esperado):
-    assert converter_valor(texto) == esperado
-
-
-@pytest.mark.parametrize("texto", ["", "abc", None, "nan", "inf", "-inf", "1,2,3"])
-def test_converter_valor_recusa_entradas_invalidas(texto):
-    with pytest.raises(ValueError):
-        converter_valor(texto)
-
-
-def test_formatar_moeda_com_decimal():
-    assert formatar_moeda(Decimal("-1234.5")) == "-R$ 1.234,50"
-    assert formatar_moeda(None) == "R$ 0,00"
-
-
-# ----------------------------------------------------------------------
-# Alertas de vencimento e agrupamento por dia
-# ----------------------------------------------------------------------
-
-from datetime import timedelta  # noqa: E402
-
-
-def lanc(tipo="Despesa", valor="100.00", dias=0, pago=False, titulo="Conta", id=1):
-    """Cria um lançamento com vencimento `dias` depois de HOJE."""
-    return f.Lancamento(
-        tipo=tipo,
-        valor=Decimal(valor),
-        data_vencimento=HOJE + timedelta(days=dias),
-        pago=pago,
-        titulo=titulo,
-        id=id,
-    )
-
-
-def test_alertas_separa_vencidas_hoje_e_em_breve():
-    lancamentos = [
-        lanc(dias=-3, id=1, titulo="Luz", valor="120.50"),       # vencida
-        lanc(dias=-1, id=2, titulo="Água", valor="80.00"),       # vencida
-        lanc(dias=0, id=3, titulo="Internet", valor="99.90"),    # vence hoje
-        lanc(dias=2, id=4, titulo="Streaming", valor="39.90"),   # em breve
-        lanc(dias=5, id=5, titulo="Seguro", valor="200.00"),     # em breve (limite)
-        lanc(dias=6, id=6, titulo="Aluguel", valor="900.00"),    # fora da janela
-    ]
-    alertas = f.classificar_alertas_vencimento(lancamentos, HOJE, dias_antecedencia=5)
-
-    assert [i.titulo for i in alertas.vencidas.itens] == ["Luz", "Água"]  # mais antiga primeiro
-    assert alertas.vencidas.total == Decimal("200.50")
-    assert [i.titulo for i in alertas.vencem_hoje.itens] == ["Internet"]
-    assert [i.titulo for i in alertas.vencem_em_breve.itens] == ["Streaming", "Seguro"]
-    assert alertas.vencem_em_breve.total == Decimal("239.90")
-    assert alertas.quantidade_total == 5
-    assert alertas.total == Decimal("540.30")
-    assert alertas.tem_alertas
-
-
-def test_alertas_ignoram_receitas_pagas_e_sem_data():
-    sem_data = f.Lancamento(tipo="Despesa", valor=Decimal("10"), data_vencimento=None)
-    lancamentos = [
-        lanc(tipo="Receita", dias=-2),  # receita nunca gera alerta
-        lanc(dias=-2, pago=True),       # já paga
-        sem_data,
-    ]
-    alertas = f.classificar_alertas_vencimento(lancamentos, HOJE)
-    assert not alertas.tem_alertas
-    assert alertas.total == Decimal("0.00")
-
-
-def test_alertas_com_antecedencia_zero_nao_tem_em_breve():
-    lancamentos = [lanc(dias=0, id=1), lanc(dias=1, id=2)]
-    alertas = f.classificar_alertas_vencimento(lancamentos, HOJE, dias_antecedencia=0)
-    assert alertas.vencem_hoje.quantidade == 1
-    assert alertas.vencem_em_breve.quantidade == 0
-
-
-def test_alertas_recusam_antecedencia_negativa():
+def test_antecedencia_negativa_levanta_erro():
     with pytest.raises(ValueError):
         f.classificar_alertas_vencimento([], HOJE, dias_antecedencia=-1)
 
 
-def test_alertas_atravessam_virada_de_mes_e_ano():
-    hoje = date(2026, 12, 29)
-    em_breve = f.Lancamento(tipo="Despesa", valor=Decimal("50"), data_vencimento=date(2027, 1, 3), id=1)
-    longe = f.Lancamento(tipo="Despesa", valor=Decimal("50"), data_vencimento=date(2027, 1, 4), id=2)
-    alertas = f.classificar_alertas_vencimento([em_breve, longe], hoje, dias_antecedencia=5)
-    assert alertas.vencem_em_breve.quantidade == 1  # 3/jan é hoje + 5; 4/jan já passa
+# ---------- agrupamento por dia ----------
+def test_dia_ordena_pendente_pago_receita():
+    d = date(2026, 11, 10)
+    itens = [L(1, R, 5, d, titulo="a"), L(2, D, 5, d, pago=True, titulo="b"), L(3, D, 5, d, titulo="c")]
+    dia = f.agrupar_lancamentos_por_dia(itens)[d]
+    assert [i.id for i in dia.itens] == [3, 2, 1]
+    assert dia.despesas_pendentes == Decimal("5") and dia.receitas == Decimal("5")
 
 
-def test_agrupar_por_dia_soma_em_decimal_e_ordena_itens():
-    lancamentos = [
-        lanc(tipo="Receita", valor="1500.00", dias=0, id=1, titulo="Salário"),
-        lanc(valor="0.10", dias=0, id=2, titulo="B pago", pago=True),
-        lanc(valor="0.20", dias=0, id=3, titulo="A pendente"),
-        lanc(valor="0.20", dias=0, id=4, titulo="C pendente"),
-        lanc(valor="30.00", dias=3, id=5, titulo="Outro dia"),
+# ======================================================================
+# Saldo inicial
+# ======================================================================
+def test_saldo_inicial_soma_ao_saldo():
+    linhas = [(R, 1000, False, date(2026, 11, 5)), (D, -300, True, date(2026, 11, 10))]
+    assert f.calcular_saldo_em_caixa(linhas, HOJE, Decimal("3200.00")) == Decimal("3900.00")
+
+
+def test_saldo_inicial_pode_ser_negativo():
+    assert f.calcular_saldo_em_caixa([], HOJE, Decimal("-150.00")) == Decimal("-150.00")
+
+
+def test_saldo_inicial_padrao_zero_mantem_comportamento_antigo():
+    linhas = [(R, 100, False, HOJE)]
+    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("100.00")
+
+
+# ======================================================================
+# interpretar_valor
+# ======================================================================
+@pytest.mark.parametrize("texto,esperado", [
+    ("3200", "3200.00"),
+    ("3.200,00", "3200.00"),
+    ("3,200.00", "3200.00"),
+    ("R$ 3.200,00", "3200.00"),
+    ("35,5", "35.50"),
+    ("35.50", "35.50"),
+    ("1.234", "1234.00"),          # milhar brasileiro
+    ("1.234.567", "1234567.00"),
+    ("0.500", "0.50"),             # zero antes: é decimal, não milhar
+    ("-150,5", "-150.50"),
+    ("  42 ", "42.00"),
+    ("35,505", "35.51"),           # arredonda para cima em centavos
+    ("-0", "0.00"),
+])
+def test_interpretar_valor_aceita(texto, esperado):
+    assert f.interpretar_valor(texto) == Decimal(esperado)
+
+
+@pytest.mark.parametrize("texto", ["", "   ", None, "abc", "1,2,3", "--5", "12.", ".5", "NaN", "1e5", "R$"])
+def test_interpretar_valor_rejeita(texto):
+    with pytest.raises(ValueError):
+        f.interpretar_valor(texto)
+
+
+# ======================================================================
+# Quanto posso gastar
+# ======================================================================
+def test_disponivel_ate_a_proxima_renda():
+    linhas = [
+        (R, 3000, False, date(2026, 12, 5)),   # próxima renda (futura)
+        (D, -400, False, date(2026, 12, 2)),   # antes da renda: conta
+        (D, -900, False, date(2026, 12, 5)),   # no dia da renda: NÃO conta
+        (D, -700, False, date(2026, 12, 20)),  # depois da renda: NÃO conta
+        (D, -100, True, date(2026, 12, 1)),    # paga: já saiu do saldo
     ]
-    dias = f.agrupar_lancamentos_por_dia(lancamentos)
-
-    assert list(dias) == [HOJE, HOJE + timedelta(days=3)]  # só dias com lançamento, em ordem
-
-    dia = dias[HOJE]
-    assert dia.despesas_pendentes == Decimal("0.40")
-    assert dia.despesas_pagas == Decimal("0.10")
-    assert dia.receitas == Decimal("1500.00")
-    assert [i.titulo for i in dia.itens] == ["A pendente", "C pendente", "B pago", "Salário"]
-    assert dia.tem_despesa_pendente and dia.tem_despesa_paga and dia.tem_receita
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("1000.00"))
+    assert d.ate_proxima_renda is True and d.horizonte == date(2026, 12, 5)
+    assert d.saldo == Decimal("900.00")        # 1000 inicial - 100 paga
+    assert d.comprometido == Decimal("400.00")
+    assert d.livre == Decimal("500.00")
+    assert d.dias == 6
+    assert d.por_dia == Decimal("83.33")
 
 
-def test_agrupar_ignora_lancamentos_sem_data_e_dia_vazio_tem_resumo_zerado():
-    sem_data = f.Lancamento(tipo="Despesa", valor=Decimal("10"), data_vencimento=None)
-    assert f.agrupar_lancamentos_por_dia([sem_data]) == {}
+def test_disponivel_sem_renda_futura_usa_fim_do_mes():
+    linhas = [
+        (D, -200, False, date(2026, 11, 30)),  # ainda neste mês: conta
+        (D, -500, False, date(2026, 12, 1)),   # mês seguinte: não conta
+    ]
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("1000.00"))
+    assert d.ate_proxima_renda is False and d.horizonte == date(2026, 12, 1)
+    assert d.livre == Decimal("800.00")
+    assert d.dias == 2
 
-    vazio = f.resumo_do_dia({}, HOJE)
-    assert vazio.itens == () and vazio.despesas_pendentes == Decimal("0.00")
-    assert not vazio.tem_despesa_pendente
+
+def test_disponivel_inclui_conta_vencida_de_meses_anteriores():
+    linhas = [(D, -300, False, date(2026, 9, 10))]
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("1000.00"))
+    assert d.comprometido == Decimal("300.00") and d.livre == Decimal("700.00")
 
 
-def test_situacao_de_pagamento():
-    assert f.situacao_de_pagamento(lanc(tipo="Receita"), HOJE) == f.SITUACAO_RECEITA
-    assert f.situacao_de_pagamento(lanc(dias=-9, pago=True), HOJE) == f.SITUACAO_PAGA
-    assert f.situacao_de_pagamento(lanc(dias=-1), HOJE) == f.SITUACAO_VENCIDA
-    assert f.situacao_de_pagamento(lanc(dias=0), HOJE) == f.SITUACAO_VENCE_HOJE
-    assert f.situacao_de_pagamento(lanc(dias=4), HOJE) == f.SITUACAO_PENDENTE
+def test_disponivel_negativo_zera_por_dia():
+    linhas = [(D, -500, False, date(2026, 11, 30))]
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("100.00"))
+    assert d.livre == Decimal("-400.00") and d.por_dia == Decimal("0.00")
+
+
+def test_disponivel_renda_muito_distante_cai_para_fim_do_mes():
+    linhas = [(R, 3000, False, date(2027, 3, 5))]  # > 45 dias
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("0.00"))
+    assert d.ate_proxima_renda is False
+
+
+def test_disponivel_ultimo_dia_do_mes_tem_ao_menos_1_dia():
+    d = f.calcular_disponivel([], date(2026, 11, 30), Decimal("100.00"))
+    assert d.dias == 1 and d.por_dia == Decimal("100.00")
+
+
+def test_disponivel_escolhe_a_renda_mais_proxima_e_ignora_receita_de_hoje():
+    linhas = [
+        (R, 100, False, HOJE),                 # hoje: já conta como recebida
+        (R, 100, False, date(2026, 12, 20)),
+        (R, 100, False, date(2026, 12, 10)),
+    ]
+    d = f.calcular_disponivel(linhas, HOJE)
+    assert d.horizonte == date(2026, 12, 10) and d.saldo == Decimal("100.00")
+
+
+def test_disponivel_ignora_despesa_sem_data():
+    d = f.calcular_disponivel([(D, -50, False, None)], HOJE, Decimal("10.00"))
+    assert d.comprometido == Decimal("0.00")

@@ -27,7 +27,6 @@ def dividas_view(page, session):
     categoria_selecionada = {"valor": CATEGORIA_PADRAO[TIPO_DESPESA]}
     sub_categoria_selecionada = {"valor": "Essencial"}
     tipo_transacao = {"valor": TIPO_DESPESA}
-    pago_selecionado = {"valor": False}
 
     def avisar(mensagem, cor=None):
         page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
@@ -137,12 +136,11 @@ def dividas_view(page, session):
         ],
     )
 
-    check_pago_gaveta = ft.Checkbox(
-        label="Já está pago?",
-        value=False,
-        check_color="white",
-        on_change=lambda e: pago_selecionado.update({"valor": e.control.value}),
-    )
+    # "Já está pago?" fica visível no formulário (antes ficava escondido na gaveta de
+    # categorias) e é lido direto do Switch ao salvar: não existe uma cópia do estado
+    # que possa ficar velha e vazar para o próximo lançamento.
+    switch_pago = ft.Switch(value=False)
+    box_pago = estilizar_campo("Já está pago?", switch_pago)
 
     # Partes da gaveta que só existem para despesas
     secao_prioridade = ft.Column(
@@ -151,11 +149,6 @@ def dividas_view(page, session):
             ft.Container(content=seletor_sub, alignment=ft.Alignment.CENTER),
             ft.Divider(color="white24"),
         ],
-        spacing=15,
-    )
-
-    secao_pago = ft.Column(
-        [ft.Divider(color="white24"), check_pago_gaveta],
         spacing=15,
     )
 
@@ -175,7 +168,7 @@ def dividas_view(page, session):
         page.pop_dialog()
 
     gaveta_container = ft.Container(
-        height=450,
+        height=400,
         padding=20,
         bgcolor=ft.Colors.RED_ACCENT_700,
         content=ft.Column(
@@ -184,7 +177,6 @@ def dividas_view(page, session):
                 ft.Text("Escolha uma Categoria", color="white", size=20, weight="bold"),
                 grade_despesa,
                 grade_receita,
-                secao_pago,
                 ft.Button(
                     content="Confirmar",
                     bgcolor=ft.Colors.WHITE,
@@ -301,12 +293,11 @@ def dividas_view(page, session):
 
         # Gaveta: receita não tem prioridade nem "já está pago"
         secao_prioridade.visible = not eh_receita
-        secao_pago.visible = not eh_receita
+        box_pago.visible = not eh_receita
         grade_despesa.visible = not eh_receita
         grade_receita.visible = eh_receita
-        gaveta_container.height = 280 if eh_receita else 450
-        pago_selecionado["valor"] = False
-        check_pago_gaveta.value = False
+        gaveta_container.height = 280 if eh_receita else 400
+        switch_pago.value = False
 
         # Data de vencimento (despesa) ou de recebimento (receita)
         titulo_data.value = "Data de recebimento" if eh_receita else "Data de vencimento"
@@ -414,6 +405,9 @@ def dividas_view(page, session):
         # O sinal final é ajustado pelo modelo (despesa negativa, receita positiva).
         valor_final = valor_base if eh_receita else -valor_base
 
+        # Só a primeira parcela de despesa nasce paga, se o usuário marcou.
+        ja_pago = (not eh_receita) and bool(switch_pago.value)
+
         try:
             for i in range(quantidade):
                 titulo_final = nome
@@ -430,8 +424,7 @@ def dividas_view(page, session):
                         # Receita não tem prioridade de gasto nem "pago".
                         sub_categoria=None if eh_receita else sub_categoria_selecionada["valor"],
                         tipo=tipo_transacao["valor"],
-                        # Só a primeira parcela de despesa nasce paga, se o usuário marcou.
-                        pago=False if eh_receita else (pago_selecionado["valor"] if i == 0 else False),
+                        pago=ja_pago and i == 0,
                     )
                 )
 
@@ -455,6 +448,7 @@ def dividas_view(page, session):
         avisar(mensagem, ft.Colors.GREEN_700)
 
         # Limpa os campos para a próxima transação
+        switch_pago.value = False
         input_nome.value = ""
         input_valor.value = ""
         data_selecionada["valor"] = None
@@ -474,6 +468,7 @@ def dividas_view(page, session):
             botao_data,
             botao_categoria,
             repetir_divida,
+            box_pago,
             botao_salvar,
         ],
         spacing=10,
