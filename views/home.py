@@ -18,6 +18,8 @@ def home_view(page, session):
     painel = financeiro.painel_do_mes(session, hoje)
     # Os vencimentos têm aviso próprio, abaixo do cabeçalho.
     alertas = financeiro.alertas_de_vencimento(session)
+    # Receitas cuja data chegou mas que ainda não foram confirmadas (ex.: salário atrasado).
+    a_confirmar = financeiro.receitas_para_confirmar(session, hoje)
 
     # Último saldo mostrado (usado para pré-preencher o ajuste de saldo).
     estado = {"saldo": painel.saldo}
@@ -25,8 +27,14 @@ def home_view(page, session):
     def avisar(mensagem, cor=None):
         page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
 
-    async def abrir_calendario(e):
-        await page.push_route("/calendario")
+    async def abrir_pendencias(e):
+        await page.push_route("/pendencias")
+
+    async def abrir_planejamento(e):
+        await page.push_route("/planejamento")
+
+    async def abrir_cartoes(e):
+        await page.push_route("/cartoes")
 
     # ---------------- QUANTO POSSO GASTAR ----------------
     icone_disp = ft.Icon(ft.Icons.ACCOUNT_BALANCE_WALLET, size=22)
@@ -222,7 +230,7 @@ def home_view(page, session):
             ink=True,
             bgcolor=ft.Colors.with_opacity(0.10, cor),
             border=ft.Border.all(1, ft.Colors.with_opacity(0.4, cor)),
-            on_click=abrir_calendario,
+            on_click=abrir_pendencias,
             content=ft.Row(
                 [
                     ft.Icon(ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED, color=cor, size=22),
@@ -230,6 +238,46 @@ def home_view(page, session):
                         [
                             ft.Text("Contas para ficar de olho", size=13, weight="bold", color=cor),
                             ft.Text("  •  ".join(partes), size=12, color=ft.Colors.GREY_800),
+                        ],
+                        expand=True,
+                        spacing=2,
+                    ),
+                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color=cor),
+                ],
+                spacing=10,
+            ),
+        )
+
+    def criar_aviso_receitas():
+        """Lembra de confirmar receitas: até lá elas não entram no saldo."""
+        if not a_confirmar.quantidade:
+            return None
+
+        cor = ft.Colors.GREEN_800
+        n = a_confirmar.quantidade
+        texto = (
+            f"{_plural(n, 'receita', 'receitas')} ({formatar_moeda(a_confirmar.total)}) "
+            + (
+                "ainda não foi confirmada. Só entra no saldo depois de marcada como recebida."
+                if n == 1
+                else "ainda não foram confirmadas. Só entram no saldo depois de marcadas como recebidas."
+            )
+        )
+
+        return ft.Container(
+            padding=12,
+            border_radius=12,
+            ink=True,
+            bgcolor=ft.Colors.with_opacity(0.10, cor),
+            border=ft.Border.all(1, ft.Colors.with_opacity(0.4, cor)),
+            on_click=abrir_pendencias,
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.SAVINGS_OUTLINED, color=cor, size=22),
+                    ft.Column(
+                        [
+                            ft.Text("Receitas a confirmar", size=13, weight="bold", color=cor),
+                            ft.Text(texto, size=12, color=ft.Colors.GREY_800),
                         ],
                         expand=True,
                         spacing=2,
@@ -297,13 +345,32 @@ def home_view(page, session):
         ),
     )
 
-    aviso = criar_aviso_vencimentos()
+    def atalho(texto, icone, acao):
+        return ft.OutlinedButton(
+            content=ft.Column([ft.Icon(icone, size=20), ft.Text(texto, weight="bold", size=12)],
+                              tight=True, spacing=2,
+                              horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+            style=ft.ButtonStyle(padding=ft.Padding.symmetric(vertical=8, horizontal=4)),
+            on_click=acao,
+            expand=True,
+        )
+
+    atalhos = ft.Row(
+        [
+            atalho("Planejamento", ft.Icons.PIE_CHART_OUTLINE, abrir_planejamento),
+            atalho("Pendências", ft.Icons.FACT_CHECK_OUTLINED, abrir_pendencias),
+            atalho("Cartões", ft.Icons.CREDIT_CARD, abrir_cartoes),
+        ],
+        spacing=8,
+    )
+
+    avisos = [a for a in (criar_aviso_vencimentos(), criar_aviso_receitas()) if a]
 
     # O aviso de vencimento vem primeiro: é o que exige ação. Depois, o que dá para gastar.
     corpo = ft.Container(
         padding=16,
         content=ft.Column(
-            [*([aviso] if aviso else []), card_disp, card_mes],
+            [*avisos, card_disp, card_mes, atalhos],
             spacing=12,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         ),

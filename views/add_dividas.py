@@ -1,24 +1,23 @@
-import calendar
-
 import flet as ft
 
-from core.models import TIPO_DESPESA, TIPO_RECEITA, Produto, icone_da_categoria
-from core.utils import CATEGORIAS_DESPESA, CATEGORIAS_RECEITA, converter_valor
+from core.cartoes import listar_cartoes
+from core.models import Produto
+from core.servicos import (
+    ErroDeValidacao,
+    gerar_lancamentos,
+    ler_quantidade_parcelas,
+    ler_valor_positivo,
+)
+from core.utils import (
+    CATEGORIAS_DESPESA,
+    CATEGORIAS_RECEITA,
+    TIPO_DESPESA,
+    TIPO_RECEITA,
+    formatar_moeda,
+)
+from views.tema import icone_da_categoria
 
 CATEGORIA_PADRAO = {TIPO_DESPESA: "Casa", TIPO_RECEITA: "Salário"}
-MAX_PARCELAS = 120
-
-# "Sempre" (gasto ou receita fixa) cria o lançamento para os próximos 12 meses.
-MESES_FIXO = 12
-
-
-def adicionar_meses(data_original, meses_a_adicionar):
-    """Soma meses a uma data respeitando o fim do mês (31/jan + 1 mês = 28/fev)."""
-    mes = data_original.month - 1 + meses_a_adicionar
-    ano = data_original.year + mes // 12
-    mes = mes % 12 + 1
-    dia = min(data_original.day, calendar.monthrange(ano, mes)[1])
-    return data_original.replace(year=ano, month=mes, day=dia)
 
 
 def dividas_view(page, session):
@@ -198,6 +197,35 @@ def dividas_view(page, session):
 
     container_icone.on_click = abrir_categorias
 
+    # ---------------- FORMA DE PAGAMENTO (despesa) ----------------
+    # "Conta" = sai do saldo no vencimento. Cartão = cai na fatura e só sai
+    # do saldo quando a fatura é paga.
+    CONTA = "conta"
+    cartoes = {str(c.id): c for c in listar_cartoes(session)}
+
+    def ao_escolher_pagamento(e=None):
+        no_cartao = seletor_pagamento.value in cartoes and tipo_transacao["valor"] == TIPO_DESPESA
+        titulo_data.value = (
+            "Data da compra" if no_cartao
+            else "Data de recebimento" if tipo_transacao["valor"] == TIPO_RECEITA
+            else "Data de vencimento"
+        )
+        # No cartão, "já está pago" não se aplica: paga-se a fatura.
+        box_pago.visible = not no_cartao and tipo_transacao["valor"] == TIPO_DESPESA
+        if no_cartao:
+            switch_pago.value = False
+        page.update()
+
+    seletor_pagamento = ft.Dropdown(
+        value=CONTA,
+        options=[ft.DropdownOption(key=CONTA, text="Conta / Pix / Débito")]
+        + [ft.DropdownOption(key=k, text=f"Cartão {c.nome}") for k, c in cartoes.items()],
+        on_select=ao_escolher_pagamento,
+        expand=True,
+    )
+    box_pagamento = estilizar_campo("Pagar com", seletor_pagamento)
+    box_pagamento.visible = bool(cartoes)  # sem cartão cadastrado, nem aparece
+
     # ---------------- CAMPOS DE TEXTO ----------------
     input_nome = ft.TextField(label="Nome", expand=True)
     input_valor = ft.TextField(label="Valor", expand=True)
@@ -217,10 +245,14 @@ def dividas_view(page, session):
         expand=True,
     )
 
+    # Em parcelas, a pessoa diz se o valor digitado é o de cada parcela ou o total.
+    switch_total = ft.Switch(label="O valor digitado é o total da compra", value=False)
+    box_parcelas = ft.Column([campo_parcelas, switch_total], spacing=6, tight=True)
+
     def mostrar_input_repeticao(e):
         # Parcelar e gasto fixo não combinam: abrir as parcelas volta o fixo para "Não".
         zerar_sempre()
-        container_repetir_conteudo.content = campo_parcelas
+        container_repetir_conteudo.content = box_parcelas
         page.update()
 
     botao_repetir_icone = ft.IconButton(
@@ -302,10 +334,15 @@ def dividas_view(page, session):
         # Data de vencimento (despesa) ou de recebimento (receita)
         titulo_data.value = "Data de recebimento" if eh_receita else "Data de vencimento"
 
+        # Receita não usa cartão.
+        seletor_pagamento.value = CONTA
+        box_pagamento.visible = bool(cartoes) and not eh_receita
+
         # Repetição: receita só tem "Repetir: Sempre/Não"; despesa também pode parcelar
         repetir_divida.visible = not eh_receita
         titulo_sempre.value = "Repetir" if eh_receita else "Gasto fixo"
         campo_parcelas.value = "1"
+        switch_total.value = False
         container_repetir_conteudo.content = botao_repetir_icone
         zerar_sempre()
 
@@ -361,73 +398,41 @@ def dividas_view(page, session):
     def add_divida(e):
         eh_receita = tipo_transacao["valor"] == TIPO_RECEITA
 
-        nome = (input_nome.value or "").strip()
-        if not nome:
-            avisar("Digite um nome para a transação.", ft.Colors.RED)
-            return
-
         try:
-            valor_base = converter_valor(input_valor.value)
-        except ValueError:
-            avisar("Valor inválido! Exemplo: 35,50", ft.Colors.RED)
-            return
-
-        if valor_base <= 0:
-            avisar("O valor precisa ser maior que zero.", ft.Colors.RED)
-            return
-
-        if sempre["valor"]:
-            # "Sempre" = gasto/receita fixa: mesmo nome nos próximos meses.
-            quantidade = MESES_FIXO
-        elif eh_receita:
-            quantidade = 1
-        else:
-            try:
-                quantidade = int(campo_parcelas.value) if campo_parcelas.value else 1
-            except ValueError:
-                avisar("Quantidade de meses inválida.", ft.Colors.RED)
-                return
-
-            if quantidade < 1 or quantidade > MAX_PARCELAS:
-                avisar(f"Informe entre 1 e {MAX_PARCELAS} meses.", ft.Colors.RED)
-                return
-
-        if data_selecionada["valor"] is None:
-            mensagem = "Selecione a data de recebimento!" if eh_receita else "Selecione uma data primeiro!"
-            avisar(mensagem, ft.Colors.RED)
-            return
-
-        # O DatePicker devolve datetime; o banco guarda só a data.
-        data_base = data_selecionada["valor"]
-        if hasattr(data_base, "date"):
-            data_base = data_base.date()
-
-        # O sinal final é ajustado pelo modelo (despesa negativa, receita positiva).
-        valor_final = valor_base if eh_receita else -valor_base
-
-        # Só a primeira parcela de despesa nasce paga, se o usuário marcou.
-        ja_pago = (not eh_receita) and bool(switch_pago.value)
-
-        try:
-            for i in range(quantidade):
-                titulo_final = nome
-                # Só parcelas ganham "(2/10)"; gasto/receita fixa mantém o mesmo nome.
-                if not sempre["valor"] and quantidade > 1:
-                    titulo_final = f"{nome} ({i + 1}/{quantidade})"
-
-                session.add(
-                    Produto(
-                        titulo=titulo_final,
-                        preco=valor_final,
-                        data_vencimento=adicionar_meses(data_base, i),
-                        categoria=categoria_selecionada["valor"],
-                        # Receita não tem prioridade de gasto nem "pago".
-                        sub_categoria=None if eh_receita else sub_categoria_selecionada["valor"],
-                        tipo=tipo_transacao["valor"],
-                        pago=ja_pago and i == 0,
-                    )
+            if not (input_nome.value or "").strip():
+                raise ErroDeValidacao("Digite um nome para a transação.")
+            valor_base = ler_valor_positivo(input_valor.value)
+            parcelas = (
+                1
+                if eh_receita or sempre["valor"]
+                else ler_quantidade_parcelas(campo_parcelas.value)
+            )
+            if data_selecionada["valor"] is None:
+                raise ErroDeValidacao(
+                    "Selecione a data de recebimento!" if eh_receita
+                    else "Selecione uma data primeiro!"
                 )
+            novos = gerar_lancamentos(
+                nome=input_nome.value,
+                valor=valor_base,
+                data_base=data_selecionada["valor"],
+                tipo=tipo_transacao["valor"],
+                categoria=categoria_selecionada["valor"],
+                sub_categoria=sub_categoria_selecionada["valor"],
+                parcelas=parcelas,
+                fixo=sempre["valor"],
+                ja_pago=bool(switch_pago.value),
+                valor_e_total=bool(switch_total.value),
+                cartao=cartoes.get(seletor_pagamento.value) if not eh_receita else None,
+            )
+        except ErroDeValidacao as erro:
+            avisar(str(erro), ft.Colors.RED)
+            return
 
+        quantidade = len(novos)
+
+        try:
+            session.add_all(Produto(**dados) for dados in novos)
             session.commit()
         except Exception:
             session.rollback()
@@ -443,7 +448,13 @@ def dividas_view(page, session):
             mensagem = (
                 "Transação salva com sucesso!"
                 if quantidade == 1
-                else f"{quantidade} parcelas salvas!"
+                else f"{quantidade} parcelas de {formatar_moeda(abs(novos[-1]['preco']))} salvas!"
+            )
+        if novos[0]["cartao_id"] is not None:
+            mensagem = (
+                f"Compra no cartão: cai na fatura de {novos[0]['data_vencimento']:%d/%m/%Y}"
+                + (f" ({quantidade} parcelas até {novos[-1]['data_vencimento']:%m/%Y})" if quantidade > 1 else "")
+                + "."
             )
         avisar(mensagem, ft.Colors.GREEN_700)
 
@@ -454,6 +465,7 @@ def dividas_view(page, session):
         data_selecionada["valor"] = None
         container_data.content = icone_data  # volta para o ícone do calendário
         campo_parcelas.value = "1"
+        switch_total.value = False
         zerar_sempre()
         container_repetir_conteudo.content = botao_repetir_icone
         page.update()
@@ -465,6 +477,7 @@ def dividas_view(page, session):
             box_input_nome,
             box_input_valor,
             box_sempre,
+            box_pagamento,
             botao_data,
             botao_categoria,
             repetir_divida,

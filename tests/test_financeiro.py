@@ -25,9 +25,9 @@ def test_sinal_do_preco_e_irrelevante():
 
 
 # ---------- saldo em caixa ----------
-def test_saldo_receita_ate_hoje_menos_despesa_paga():
+def test_saldo_receita_recebida_menos_despesa_paga():
     linhas = [
-        (R, 1000, False, date(2026, 11, 5)),   # receita passada: conta
+        (R, 1000, True, date(2026, 11, 5)),    # receita recebida: conta
         (R, 500, False, date(2026, 12, 5)),    # receita futura: não conta
         (D, -300, True, date(2026, 11, 10)),   # despesa paga: conta
         (D, -200, False, date(2026, 11, 20)),  # despesa pendente: não conta
@@ -35,22 +35,47 @@ def test_saldo_receita_ate_hoje_menos_despesa_paga():
     assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("700.00")
 
 
-def test_receita_nao_tem_como_ser_marcada_como_nao_recebida():
-    """Receita atrasada (pago=False) entra no saldo só pela data."""
+def test_receita_atrasada_nao_confirmada_nao_entra_no_saldo():
+    """Salário com data passada, mas ainda não marcado como recebido."""
     linhas = [(R, 1000, False, date(2026, 11, 5))]
-    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("1000.00")
+    assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("0.00")
 
 
-@pytest.mark.xfail(strict=True, reason="sem data_pagamento, `ate` só filtra receitas")
-def test_saldo_historico_respeita_data_nas_despesas_pagas():
-    linhas = [(D, -100, True, date(2026, 12, 1))]  # vence depois de `ate`
+def test_saldo_historico_respeita_data_de_pagamento():
+    # Paga em 15/11 uma conta que vence em 01/12.
+    linhas = [(D, -100, True, date(2026, 12, 1), date(2026, 11, 15))]
     assert f.calcular_saldo_em_caixa(linhas, date(2026, 11, 1)) == Decimal("0.00")
+    assert f.calcular_saldo_em_caixa(linhas, date(2026, 11, 20)) == Decimal("-100.00")
+
+
+def test_saldo_historico_sem_data_de_pagamento_usa_vencimento():
+    linhas = [(D, -100, True, date(2026, 12, 1))]
+    assert f.calcular_saldo_em_caixa(linhas, date(2026, 11, 1)) == Decimal("0.00")
+    assert f.calcular_saldo_em_caixa(linhas, date(2026, 12, 1)) == Decimal("-100.00")
+
+
+def test_receitas_a_confirmar():
+    itens = [
+        L(1, R, 1000, date(2026, 11, 5)),             # atrasada: confirmar
+        L(2, R, 500, HOJE),                           # hoje: confirmar
+        L(3, R, 500, date(2026, 12, 5)),              # futura: ainda não
+        L(4, R, 500, date(2026, 11, 1), pago=True),   # recebida
+        L(5, D, 500, date(2026, 11, 1)),              # despesa: ignora
+    ]
+    g = f.receitas_a_confirmar(itens, HOJE)
+    assert [i.id for i in g.itens] == [1, 2] and g.total == Decimal("1500")
+
+
+def test_situacao_das_receitas():
+    assert f.situacao_de_pagamento(L(1, R, 1, HOJE, pago=True), HOJE) == f.SITUACAO_RECEITA
+    assert f.situacao_de_pagamento(L(1, R, 1, HOJE), HOJE) == f.SITUACAO_RECEITA_A_CONFIRMAR
+    assert f.situacao_de_pagamento(L(1, R, 1, date(2026, 12, 5)), HOJE) == f.SITUACAO_RECEITA_PREVISTA
 
 
 # ---------- resumo ----------
 def test_resumo_previsto_x_realizado():
     linhas = [
-        (R, 1000, False, date(2026, 11, 5)),
+        (R, 1000, True, date(2026, 11, 5)),
         (R, 500, False, date(2026, 11, 30)),
         (D, -300, True, date(2026, 11, 10)),
         (D, -200, False, date(2026, 11, 28)),
@@ -112,7 +137,7 @@ def test_dia_ordena_pendente_pago_receita():
 # Saldo inicial
 # ======================================================================
 def test_saldo_inicial_soma_ao_saldo():
-    linhas = [(R, 1000, False, date(2026, 11, 5)), (D, -300, True, date(2026, 11, 10))]
+    linhas = [(R, 1000, True, date(2026, 11, 5)), (D, -300, True, date(2026, 11, 10))]
     assert f.calcular_saldo_em_caixa(linhas, HOJE, Decimal("3200.00")) == Decimal("3900.00")
 
 
@@ -121,7 +146,7 @@ def test_saldo_inicial_pode_ser_negativo():
 
 
 def test_saldo_inicial_padrao_zero_mantem_comportamento_antigo():
-    linhas = [(R, 100, False, HOJE)]
+    linhas = [(R, 100, True, HOJE)]
     assert f.calcular_saldo_em_caixa(linhas, HOJE) == Decimal("100.00")
 
 
@@ -162,7 +187,7 @@ def test_disponivel_ate_a_proxima_renda():
         (D, -400, False, date(2026, 12, 2)),   # antes da renda: conta
         (D, -900, False, date(2026, 12, 5)),   # no dia da renda: NÃO conta
         (D, -700, False, date(2026, 12, 20)),  # depois da renda: NÃO conta
-        (D, -100, True, date(2026, 12, 1)),    # paga: já saiu do saldo
+        (D, -100, True, date(2026, 12, 1), date(2026, 11, 28)),  # paga adiantada: já saiu
     ]
     d = f.calcular_disponivel(linhas, HOJE, Decimal("1000.00"))
     assert d.ate_proxima_renda is True and d.horizonte == date(2026, 12, 5)
@@ -209,12 +234,18 @@ def test_disponivel_ultimo_dia_do_mes_tem_ao_menos_1_dia():
 
 def test_disponivel_escolhe_a_renda_mais_proxima_e_ignora_receita_de_hoje():
     linhas = [
-        (R, 100, False, HOJE),                 # hoje: já conta como recebida
+        (R, 100, True, HOJE),                  # hoje e já recebida
         (R, 100, False, date(2026, 12, 20)),
         (R, 100, False, date(2026, 12, 10)),
     ]
     d = f.calcular_disponivel(linhas, HOJE)
     assert d.horizonte == date(2026, 12, 10) and d.saldo == Decimal("100.00")
+
+
+def test_disponivel_receita_atrasada_nao_vira_horizonte():
+    linhas = [(R, 3000, False, date(2026, 11, 25))]  # data passou, não confirmada
+    d = f.calcular_disponivel(linhas, HOJE, Decimal("100.00"))
+    assert d.ate_proxima_renda is False and d.saldo == Decimal("100.00")
 
 
 def test_disponivel_ignora_despesa_sem_data():

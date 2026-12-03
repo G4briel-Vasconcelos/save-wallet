@@ -4,8 +4,10 @@ venv/
 __pycache__/
 *.pyc
 *.db
+*.log
 .vscode/
 
 test_wallet.db
 env/
 .flet/
+backups/

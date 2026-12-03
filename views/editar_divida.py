@@ -2,9 +2,12 @@ from datetime import datetime, time
 
 import flet as ft
 
-from core.models import TIPO_RECEITA, Produto, icone_da_categoria
+from core.cartoes import vencimento_da_parcela
+from core.models import Cartao, Produto
 from core.rotas import sufixo_origem
-from core.utils import CATEGORIAS_DESPESA, CATEGORIAS_RECEITA, converter_valor
+from core.servicos import ErroDeValidacao, ler_valor_positivo
+from core.utils import CATEGORIAS_DESPESA, CATEGORIAS_RECEITA, TIPO_RECEITA, formatar_moeda
+from views.tema import icone_da_categoria
 
 
 def editar_view(page: ft.Page, session, produto_id: int, origem=None):
@@ -23,9 +26,12 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
     eh_receita = produto.tipo == TIPO_RECEITA
     categorias = CATEGORIAS_RECEITA if eh_receita else CATEGORIAS_DESPESA
 
+    # Compra no cartão: a pessoa edita a data da COMPRA; o vencimento é o da fatura.
+    cartao = session.get(Cartao, produto.cartao_id) if produto.cartao_id else None
+
     # Valores atuais, que o usuário pode trocar
     estado = {
-        "data": produto.data_vencimento,
+        "data": produto.data_compra if cartao and produto.data_compra else produto.data_vencimento,
         "categoria": produto.categoria,
         "sub": produto.sub_categoria or "Essencial",
     }
@@ -59,7 +65,8 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
     input_nome = ft.TextField(label="Nome", value=produto.titulo or "", expand=True)
     input_valor = ft.TextField(
         label="Valor",
-        value=f"{abs(produto.preco or 0):.2f}".replace(".", ","),
+        # "1.500,00" (sem o "R$"), no mesmo formato que o campo aceita de volta.
+        value=formatar_moeda(abs(produto.preco or 0)).replace("R$ ", ""),
         expand=True,
     )
 
@@ -196,13 +203,9 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
             return
 
         try:
-            valor = converter_valor(input_valor.value)
-        except ValueError:
-            avisar("Valor inválido! Exemplo: 35,50", ft.Colors.RED)
-            return
-
-        if valor <= 0:
-            avisar("O valor precisa ser maior que zero.", ft.Colors.RED)
+            valor = ler_valor_positivo(input_valor.value)
+        except ErroDeValidacao as erro:
+            avisar(str(erro), ft.Colors.RED)
             return
 
         if estado["data"] is None:
@@ -212,7 +215,14 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
         produto.titulo = nome
         # O sinal final também é garantido pelo modelo (despesa negativa, receita positiva).
         produto.preco = valor if eh_receita else -valor
-        produto.data_vencimento = estado["data"]
+        if cartao:
+            produto.data_compra = estado["data"]
+            produto.data_vencimento = vencimento_da_parcela(
+                estado["data"], cartao.dia_fechamento, cartao.dia_vencimento,
+                (produto.parcela_numero or 1) - 1,
+            )
+        else:
+            produto.data_vencimento = estado["data"]
         produto.categoria = estado["categoria"]
         if not eh_receita:
             produto.sub_categoria = estado["sub"]
@@ -246,7 +256,9 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
             estilizar_campo("Nome", input_nome),
             estilizar_campo("Valor", input_valor),
             estilizar_campo(
-                "Data de recebimento" if eh_receita else "Data de vencimento",
+                "Data de recebimento" if eh_receita
+                else "Data da compra" if cartao
+                else "Data de vencimento",
                 container_data,
             ),
             estilizar_campo("Categoria", container_icone),

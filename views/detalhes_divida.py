@@ -1,8 +1,12 @@
 import flet as ft
 
 from core.models import Produto
+from core import servicos
+from core.cartoes import rota_da_fatura
+from core.models import Cartao
 from core.rotas import destino_de_volta, sufixo_origem
-from core.utils import formatar_moeda
+from core.utils import TIPO_RECEITA, formatar_moeda
+from views.tema import icone_da_categoria
 
 
 def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
@@ -17,26 +21,77 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
 
     cor_tema = (
         ft.Colors.GREEN_ACCENT_700
-        if produto.tipo == "Receita"
+        if produto.tipo == TIPO_RECEITA
         else ft.Colors.RED_ACCENT_700
     )
 
-    texto_status = ft.Text(
-        f"Status: {'Pago' if produto.pago else 'Pendente'}", size=16, weight="w500"
-    )
+    def descrever_status():
+        if produto.eh_despesa:
+            texto = "Pago" if produto.pago else "Pendente"
+        else:
+            texto = "Recebida" if produto.pago else "A receber"
+        if produto.pago and produto.data_pagamento:
+            texto += f" em {produto.data_pagamento:%d/%m/%Y}"
+        return f"Status: {texto}"
+
+    texto_status = ft.Text(descrever_status(), size=16, weight="w500")
 
     def avisar_erro(mensagem):
         page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=ft.Colors.RED))
 
-    async def excluir_registro(e):
+    async def excluir(escopo):
+        page.pop_dialog()  # fecha a confirmação
         try:
-            session.delete(produto)
-            session.commit()
+            servicos.excluir_lancamento(session, produto.id, escopo)
         except Exception:
-            session.rollback()
             avisar_erro("Não foi possível excluir. Tente novamente.")
             raise
         await page.push_route(destino_de_volta(origem))
+
+    def cancelar_exclusao(e):
+        page.pop_dialog()
+
+    def botao_excluir(texto, escopo):
+        async def ao_clicar(e):
+            await excluir(escopo)
+
+        return ft.TextButton(
+            content=ft.Text(texto, color=ft.Colors.RED_ACCENT_700), on_click=ao_clicar
+        )
+
+    # Excluir não tem volta: pede confirmação antes. Em parcelas e fixos,
+    # a pessoa escolhe se apaga só este mês, daqui em diante ou a série toda.
+    em_serie = bool(produto.serie_id)
+    if produto.parcela_total:
+        tipo_serie = f"parcela {produto.parcela_numero} de {produto.parcela_total}"
+    else:
+        tipo_serie = "lançamento fixo"
+
+    dialogo_excluir = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("Excluir transação?"),
+        content=ft.Text(
+            f"\"{produto.titulo or 'Sem título'}\" ({formatar_moeda(produto.preco)})"
+            + (f" é {tipo_serie}. O que deseja apagar?" if em_serie else " será apagada.")
+            + "\nIsso não pode ser desfeito."
+        ),
+        actions=(
+            [
+                botao_excluir("Só este", servicos.ESCOPO_SO_ESTE),
+                botao_excluir("Este e os próximos", servicos.ESCOPO_ESTE_E_PROXIMOS),
+                botao_excluir("Toda a série", servicos.ESCOPO_SERIE),
+                ft.TextButton(content=ft.Text("Cancelar"), on_click=cancelar_exclusao),
+            ]
+            if em_serie
+            else [
+                ft.TextButton(content=ft.Text("Cancelar"), on_click=cancelar_exclusao),
+                botao_excluir("Excluir", servicos.ESCOPO_SO_ESTE),
+            ]
+        ),
+    )
+
+    def confirmar_exclusao(e):
+        page.show_dialog(dialogo_excluir)
 
     async def alterar_registro(e):
         await page.push_route(f"/editar/{produto.id}{sufixo_origem(origem)}")
@@ -51,10 +106,10 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
         except Exception:
             session.rollback()
             e.control.value = not e.control.value  # desfaz a chave na tela
-            avisar_erro("Não foi possível atualizar o pagamento. Tente novamente.")
+            avisar_erro("Não foi possível atualizar. Tente novamente.")
             page.update()
             raise
-        texto_status.value = f"Status: {'Pago' if produto.pago else 'Pendente'}"
+        texto_status.value = descrever_status()
         page.update()
 
     data_texto = (
@@ -74,19 +129,33 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
 
     detalhes.append(ft.Text(f"Tipo: {produto.tipo}", size=16, weight="w500"))
 
-    if produto.eh_despesa:
-        detalhes.append(texto_status)
+    detalhes.append(texto_status)
 
-    detalhes.append(ft.Text(f"{rotulo_data}: {data_texto}", size=16, weight="w500"))
+    cartao = session.get(Cartao, produto.cartao_id) if produto.cartao_id else None
+    if cartao:
+        # Compra no cartão: paga-se junto com a fatura, não item por item.
+        if produto.data_compra:
+            detalhes.append(ft.Text(f"Compra: {produto.data_compra:%d/%m/%Y}", size=16, weight="w500"))
+        detalhes.append(ft.Text(f"Cartão {cartao.nome} · fatura vence {data_texto}", size=16, weight="w500"))
 
-    if produto.eh_despesa:
+        async def ver_fatura(e):
+            await page.push_route(rota_da_fatura(cartao.id, produto.data_vencimento))
+
+        detalhes.append(ft.TextButton(content=ft.Text("Ver fatura"), icon=ft.Icons.RECEIPT_LONG,
+                                      on_click=ver_fatura))
+    else:
+        detalhes.append(ft.Text(f"{rotulo_data}: {data_texto}", size=16, weight="w500"))
         detalhes.append(
-            ft.Switch(label="Marcar como pago", value=bool(produto.pago), on_change=alterar_pago)
+            ft.Switch(
+                label="Marcar como pago" if produto.eh_despesa else "Marcar como recebida",
+                value=bool(produto.pago),
+                on_change=alterar_pago,
+            )
         )
 
     conteudo_topo = ft.Column(
         [
-            ft.Icon(produto.icone_nome, size=60, color=cor_tema),
+            ft.Icon(icone_da_categoria(produto.categoria), size=60, color=cor_tema),
             ft.Text(
                 f"{produto.titulo}",
                 size=28,
@@ -122,7 +191,7 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
                 icon=ft.Icons.DELETE,
                 bgcolor=ft.Colors.RED_ACCENT_700,
                 color="white",
-                on_click=excluir_registro,
+                on_click=confirmar_exclusao,
                 height=50,
                 width=250,
             ),

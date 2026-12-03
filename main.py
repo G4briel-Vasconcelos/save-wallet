@@ -1,21 +1,24 @@
-import traceback
+import logging
 
 import flet as ft
 
-from core.database import criar_sessao, init_db
-from core.rotas import destino_de_volta, interpretar_rota_de_registro, origem_da_rota
+from core.database import BASE_DIR, criar_sessao, init_db
+from core.rotas import destino_de_volta, interpretar_rota_de_registro, origem_da_rota, rota_de_volta
 from views.add_dividas import dividas_view
 from views.calendario import agenda
+from core.cartoes import interpretar_rota_da_fatura
+from views.cartoes import cartoes_view
 from views.detalhes_divida import detalhes_view
+from views.fatura import fatura_view
 from views.editar_divida import editar_view
 from views.graficos import mostrar_graficos
 from views.home import home_view
 from views.lista_dividas import lista_divida
 from views.navegacao import criar_barra_nav
+from views.pendencias import pendencias_view
+from views.planejamento import planejamento_view
 
-# Banco de dados (configuração única em core/database.py)
-init_db()
-session = criar_sessao()
+log = logging.getLogger("save_wallet")
 
 
 def criar_view(page, rota, titulo, conteudo, indice_nav, com_padding=True):
@@ -68,7 +71,7 @@ def criar_view_erro(ao_voltar):
     )
 
 
-def construir_view(page, rota):
+def construir_view(page, session, rota):
     """Devolve a tela da rota, ou None se a rota não existir."""
     if rota == "/":
         return ft.View(
@@ -91,6 +94,21 @@ def construir_view(page, rota):
     if rota == "/graficos":
         return criar_view(page, rota, "GRÁFICOS", mostrar_graficos(page, session), 4, com_padding=False)
 
+    if rota == "/pendencias":
+        return pendencias_view(page, session)
+
+    if rota == "/planejamento":
+        return planejamento_view(page, session)
+
+    if rota == "/cartoes":
+        return cartoes_view(page, session)
+
+    if rota.startswith("/fatura/"):
+        cartao_id, vencimento = interpretar_rota_da_fatura(rota)
+        if cartao_id is None:
+            return None
+        return fatura_view(page, session, cartao_id, vencimento)
+
     # Rotas de registro aceitam uma origem no fim: /detalhes/12/calendario
     if rota.startswith("/detalhes/"):
         produto_id, origem = interpretar_rota_de_registro(rota, "/detalhes")
@@ -108,6 +126,11 @@ def construir_view(page, rota):
 
 
 async def main(page: ft.Page):
+    # Banco de dados (configuração única em core/database.py). Fica aqui, e não no
+    # import do módulo, para importar main.py não ter efeito colateral.
+    init_db()
+    session = criar_sessao()
+
     page.title = "Save Wallet"
     page.window.width = 450
     page.window.height = 650
@@ -123,7 +146,7 @@ async def main(page: ft.Page):
         try:
             page.views.clear()
 
-            view = construir_view(page, page.route)
+            view = construir_view(page, session, page.route)
 
             if view is None:
                 # Rota desconhecida ou transação que não existe mais.
@@ -140,9 +163,7 @@ async def main(page: ft.Page):
 
         except Exception:
             session.rollback()
-            print("\n=== erro ao abrir a tela ===")
-            traceback.print_exc()
-            print("============================\n")
+            log.exception("erro ao abrir a tela %s", page.route)
 
             # Mostra uma tela de erro em vez de deixar o app em branco.
             page.views.clear()
@@ -150,11 +171,9 @@ async def main(page: ft.Page):
             page.update()
 
     async def view_pop(e):
-        if len(page.views) > 1:
-            page.views.pop()
-            await page.push_route(page.views[-1].route)
-        else:
-            await page.push_route("/")
+        # Só existe uma view por vez (route_change limpa a pilha), então o destino
+        # do "voltar" vem da própria rota, respeitando a origem (ex.: calendário).
+        await page.push_route(rota_de_volta(page.route))
 
     page.on_route_change = route_change
     page.on_view_pop = view_pop
@@ -164,4 +183,12 @@ async def main(page: ft.Page):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(BASE_DIR / "save_wallet.log", encoding="utf-8"),
+        ],
+    )
     ft.run(main)

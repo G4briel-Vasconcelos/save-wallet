@@ -1,6 +1,7 @@
 import flet as ft
 
 from core.utils import formatar_moeda
+from views.tema import cor_do_tipo, icone_da_categoria
 
 
 def criar_divida(produto):
@@ -15,12 +16,15 @@ def criar_divida(produto):
         if produto.data_vencimento
         else "Sem data"
     )
+    if produto.cartao_id and produto.data_compra and produto.data_vencimento:
+        # Compra no cartão: aparece no mês da fatura, com o dia da compra.
+        data = f"Compra {produto.data_compra:%d/%m} · fatura {produto.data_vencimento:%d/%m}"
 
     return ft.Row(
         [
             ft.Container(
-                content=ft.Icon(produto.icone_nome, color=ft.Colors.WHITE),
-                bgcolor=produto.icone_cor,
+                content=ft.Icon(icone_da_categoria(produto.categoria), color=ft.Colors.WHITE),
+                bgcolor=cor_do_tipo(produto.tipo),
                 padding=10,
                 border_radius=10,
             ),

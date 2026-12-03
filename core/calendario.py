@@ -8,15 +8,15 @@ e sem banco de dados.
 import calendar
 from datetime import date
 
+from core.mes import NOMES_MESES as _NOMES_MESES
+from core.mes import mes_anterior, mes_seguinte  # noqa: F401 (reexportados)
+
 # Limites de navegação, para o usuário não "se perder" em anos absurdos.
 ANO_MINIMO = 2000
 ANO_MAXIMO = 2100
 
-NOMES_MESES = {
-    1: "Janeiro", 2: "Fevereiro", 3: "Março", 4: "Abril",
-    5: "Maio", 6: "Junho", 7: "Julho", 8: "Agosto",
-    9: "Setembro", 10: "Outubro", 11: "Novembro", 12: "Dezembro",
-}
+# Nomes dos meses vêm de core/mes.py (fonte única); aqui ficam indexados de 1 a 12.
+NOMES_MESES = {numero: nome for numero, nome in enumerate(_NOMES_MESES, start=1)}
 
 # A semana começa na segunda-feira (date.weekday(): segunda = 0).
 NOMES_DIAS_ABREVIADOS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -42,12 +42,8 @@ def semanas_do_mes(ano: int, mes: int):
     ]
 
 
-def mes_anterior(ano: int, mes: int):
-    return (ano - 1, 12) if mes == 1 else (ano, mes - 1)
-
-
-def proximo_mes(ano: int, mes: int):
-    return (ano + 1, 1) if mes == 12 else (ano, mes + 1)
+# Nome antigo mantido para as telas e testes que já o usam.
+proximo_mes = mes_seguinte
 
 
 def ano_valido(ano: int) -> bool:

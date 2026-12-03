@@ -29,3 +29,18 @@ def test_ida_e_volta():
 ])
 def test_origem_da_rota(rota, esperado):
     assert rotas.origem_da_rota(rota) == esperado
+
+
+@pytest.mark.parametrize("rota,esperado", [
+    ("/editar/12/calendario", "/detalhes/12/calendario"),
+    ("/editar/12", "/detalhes/12"),
+    ("/detalhes/12/calendario", "/calendario"),
+    ("/detalhes/12", "/gastos"),
+    ("/gastos", "/"),
+    ("/calendario", "/"),
+    ("/", "/"),
+    ("/editar/abc", "/"),
+    ("/fatura/2/2027-01-10", "/cartoes"),
+])
+def test_rota_de_volta(rota, esperado):
+    assert rotas.rota_de_volta(rota) == esperado

@@ -1,6 +1,7 @@
 from datetime import date
 
 import flet as ft
+from sqlalchemy import or_
 
 from components.components import criar_divida
 from core import financeiro
@@ -168,7 +169,12 @@ def lista_divida(page, session):
         definir_filtro((Produto.tipo == TIPO_DESPESA) & (Produto.pago.is_(True)), "Quitadas")
 
     def filtrar_nao_pago(e):
-        definir_filtro((Produto.tipo == TIPO_DESPESA) & (Produto.pago.is_(False)), "Pendentes")
+        # Mesma regra do core/financeiro.py: pago vazio (None) também é pendente.
+        definir_filtro(
+            (Produto.tipo == TIPO_DESPESA)
+            & or_(Produto.pago.is_(False), Produto.pago.is_(None)),
+            "Pendentes",
+        )
 
     def filtrar_receitas(e):
         definir_filtro(Produto.tipo == TIPO_RECEITA, "Receitas")

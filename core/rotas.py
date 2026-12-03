@@ -4,6 +4,7 @@ levarem o usuário de volta à tela de onde ele veio.
 
     /detalhes/12              -> volta para /gastos
     /detalhes/12/calendario   -> volta para /calendario
+    /editar/12/calendario     -> volta para /detalhes/12/calendario
 
 Puro (só biblioteca padrão), fácil de testar.
 """
@@ -44,3 +45,26 @@ def origem_da_rota(rota: str):
     """Última parte da rota, se for uma origem conhecida."""
     ultima = rota.rstrip("/").rsplit("/", 1)[-1]
     return ultima if ultima in ORIGENS else None
+
+
+def rota_de_volta(rota: str) -> str:
+    """
+    Para onde o "voltar" do sistema (seta do Android, Esc) leva a partir de `rota`:
+
+        /editar/12/calendario   -> /detalhes/12/calendario
+        /detalhes/12            -> /gastos
+        /detalhes/12/calendario -> /calendario
+        qualquer outra          -> /
+    """
+    registro_id, origem = interpretar_rota_de_registro(rota, "/editar")
+    if registro_id is not None:
+        return f"/detalhes/{registro_id}{sufixo_origem(origem)}"
+
+    registro_id, origem = interpretar_rota_de_registro(rota, "/detalhes")
+    if registro_id is not None:
+        return destino_de_volta(origem)
+
+    if rota.startswith("/fatura/"):
+        return "/cartoes"
+
+    return "/"

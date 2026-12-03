@@ -10,12 +10,15 @@ from core import financeiro
 from core.formatacao import formatar_percentual
 from core.models import Produto
 from core.utils import (
+    TIPO_DESPESA,
     COR_CATEGORIA_PADRAO,
     CORES_CATEGORIAS,
     CORES_SUBCATEGORIAS,
     SUBCATEGORIAS,
     formatar_moeda,
 )
+from core.mes import NOMES_MESES
+from views.tema import cor_do_tipo, icone_da_categoria
 
 
 # Paleta do app (a mesma das telas de gastos, home e cadastro): fundo claro,
@@ -43,20 +46,8 @@ def sombra_card():
     )
 
 
-MESES = {
-    1: "Jan",
-    2: "Fev",
-    3: "Mar",
-    4: "Abr",
-    5: "Mai",
-    6: "Jun",
-    7: "Jul",
-    8: "Ago",
-    9: "Set",
-    10: "Out",
-    11: "Nov",
-    12: "Dez",
-}
+# Abreviações (Jan, Fev...) derivadas dos nomes em core/mes.py.
+MESES = {numero: nome[:3] for numero, nome in enumerate(NOMES_MESES, start=1)}
 
 
 def formatar_compacto(valor: float) -> str:
@@ -318,7 +309,7 @@ def mostrar_graficos(page: ft.Page, session):
         inicio, fim = financeiro.intervalo_do_mes(estado["ano"], estado["mes"])
 
         query = session.query(Produto).filter(
-            Produto.tipo == "Despesa",
+            Produto.tipo == TIPO_DESPESA,
             Produto.data_vencimento >= inicio,
             Produto.data_vencimento < fim,
         )
@@ -849,11 +840,11 @@ def mostrar_graficos(page: ft.Page, session):
                                 height=44,
                                 alignment=ft.Alignment.CENTER,
                                 content=ft.Icon(
-                                    item.icone_nome,
+                                    icone_da_categoria(item.categoria),
                                     color=ft.Colors.WHITE,
                                     size=21,
                                 ),
-                                bgcolor=item.icone_cor,
+                                bgcolor=cor_do_tipo(item.tipo),
                                 border_radius=14,
                             ),
                             ft.Column(

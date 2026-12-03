@@ -8,9 +8,14 @@ sempre o mesmo valor, em qualquer lugar do app.
 CONCEITOS
 ---------
 Realizado (dinheiro que de fato se moveu):
-  - receita recebida: receita com data de recebimento até a data de
-    referência (por padrão, hoje);
+  - receita recebida: receita confirmada pela pessoa (pago = recebida);
   - despesa paga: despesa marcada como paga.
+  A data do realizado é a data de pagamento/recebimento (data_pagamento);
+  sem ela (dados antigos), vale a data de vencimento.
+
+Receita a confirmar:
+  - receita cuja data já chegou, mas que ainda não foi marcada como
+    recebida (ex.: salário atrasado). Não entra no saldo.
 
 Pendente / a pagar:
   - despesas que ainda não foram marcadas como pagas.
@@ -48,14 +53,14 @@ Receitas e despesas pagas nunca geram alerta.
 
 PRECISÃO
 --------
-O banco guarda os valores em Float. Para não acumular erro de ponto
-flutuante, cada valor é convertido para Decimal (arredondado em centavos)
-e todas as somas são feitas em Decimal. As telas só convertem para float
-na hora de desenhar gráficos.
+O banco guarda os valores como inteiro em centavos e o modelo os entrega
+como Decimal. Cada valor ainda passa por para_decimal (aceita float/int dos
+testes) e todas as somas são feitas em Decimal. As telas só convertem para
+float na hora de desenhar gráficos.
 
 O módulo está dividido em duas partes:
   1. regras puras, que trabalham sobre uma lista de linhas
-     (tipo, preco, pago, data), sem banco, fáceis de testar;
+     (tipo, preco, pago, data[, data_pagamento]), sem banco, fáceis de testar;
   2. consultas, que buscam as linhas no banco e chamam as regras.
 """
 
@@ -96,19 +101,37 @@ class ResumoPeriodo:
 
 
 # ======================================================================
-# 1) REGRAS PURAS (trabalham sobre linhas: tipo, preco, pago, data)
+# 1) REGRAS PURAS (linhas: tipo, preco, pago, data[, data_pagamento])
 # ======================================================================
 
+def _ler(linha):
+    """(tipo, preco, pago, data, data_pagamento); aceita linhas de 4 campos (sem data_pagamento)."""
+    tipo, preco, pago, data = linha[:4]
+    data_pagamento = linha[4] if len(linha) > 4 else None
+    return tipo, preco, bool(pago), data, data_pagamento
+
+
+def _realizado_ate(pago, data, data_pagamento, ate) -> bool:
+    """Pago/recebido até `ate` (usa a data de pagamento; sem ela, a de vencimento)."""
+    if not pago:
+        return False
+    quando = data_pagamento or data
+    return quando is None or quando <= ate
+
+
 def calcular_saldo_em_caixa(linhas, ate: date, saldo_inicial: Decimal = ZERO) -> Decimal:
-    """Saldo inicial + receitas recebidas até `ate` - despesas pagas."""
+    """Saldo inicial + receitas recebidas até `ate` - despesas pagas até `ate`."""
     total = saldo_inicial
 
-    for tipo, preco, pago, data in linhas:
-        valor = abs(para_decimal(preco))
+    for linha in linhas:
+        tipo, preco, pago, data, data_pagamento = _ler(linha)
+        if not _realizado_ate(pago, data, data_pagamento, ate):
+            continue
 
-        if tipo == TIPO_RECEITA and data is not None and data <= ate:
+        valor = abs(para_decimal(preco))
+        if tipo == TIPO_RECEITA:
             total += valor
-        elif tipo == TIPO_DESPESA and pago:
+        elif tipo == TIPO_DESPESA:
             total -= valor
 
     return total
@@ -118,7 +141,8 @@ def calcular_a_pagar(linhas) -> Decimal:
     """Soma das despesas que ainda não foram pagas."""
     total = ZERO
 
-    for tipo, preco, pago, _data in linhas:
+    for linha in linhas:
+        tipo, preco, pago, _data, _pag = _ler(linha)
         if tipo == TIPO_DESPESA and not pago:
             total += abs(para_decimal(preco))
 
@@ -132,12 +156,13 @@ def calcular_resumo(linhas, hoje: date) -> ResumoPeriodo:
     despesas_previstas = ZERO
     despesas_pagas = ZERO
 
-    for tipo, preco, pago, data in linhas:
+    for linha in linhas:
+        tipo, preco, pago, _data, _pag = _ler(linha)
         valor = abs(para_decimal(preco))
 
         if tipo == TIPO_RECEITA:
             receitas_previstas += valor
-            if data is not None and data <= hoje:
+            if pago:
                 receitas_recebidas += valor
 
         elif tipo == TIPO_DESPESA:
@@ -182,9 +207,11 @@ def calcular_disponivel(
     linhas = list(linhas)
     saldo = calcular_saldo_em_caixa(linhas, hoje, saldo_inicial)
 
+    # Próxima renda: receita ainda não recebida com data futura.
     futuras = [
-        data for tipo, _preco, _pago, data in linhas
-        if tipo == TIPO_RECEITA and data is not None and data > hoje
+        data
+        for tipo, _preco, pago, data, _pag in map(_ler, linhas)
+        if tipo == TIPO_RECEITA and not pago and data is not None and data > hoje
     ]
     proxima = min(futuras) if futuras else None
 
@@ -194,7 +221,7 @@ def calcular_disponivel(
         horizonte, ate_proxima_renda = intervalo_do_mes(hoje.year, hoje.month)[1], False
 
     comprometido = ZERO
-    for tipo, preco, pago, data in linhas:
+    for tipo, preco, pago, data, _pag in map(_ler, linhas):
         if tipo == TIPO_DESPESA and not pago and data is not None and data < horizonte:
             comprometido += abs(para_decimal(preco))
 
@@ -281,7 +308,9 @@ def somar_por_chave(itens) -> dict:
 
 DIAS_ANTECEDENCIA_PADRAO = 5
 
-SITUACAO_RECEITA = "receita"
+SITUACAO_RECEITA = "receita"                      # recebida
+SITUACAO_RECEITA_A_CONFIRMAR = "receita_a_confirmar"  # data chegou, não confirmada
+SITUACAO_RECEITA_PREVISTA = "receita_prevista"      # data futura
 SITUACAO_PAGA = "paga"
 SITUACAO_VENCIDA = "vencida"
 SITUACAO_VENCE_HOJE = "vence_hoje"
@@ -303,6 +332,8 @@ class Lancamento:
     titulo: str = ""
     id: int = 0
     categoria: str = None
+    cartao_id: int = None    # compra no cartão: data_vencimento é o vencimento da fatura
+    data_compra: date = None
 
     @property
     def eh_despesa(self) -> bool:
@@ -363,7 +394,11 @@ class ResumoDia:
 def situacao_de_pagamento(lancamento: Lancamento, hoje: date) -> str:
     """Classifica um lançamento para o texto/cor que a tela vai mostrar."""
     if not lancamento.eh_despesa:
-        return SITUACAO_RECEITA
+        if lancamento.pago:
+            return SITUACAO_RECEITA
+        if lancamento.data_vencimento is not None and lancamento.data_vencimento <= hoje:
+            return SITUACAO_RECEITA_A_CONFIRMAR
+        return SITUACAO_RECEITA_PREVISTA
     if lancamento.pago:
         return SITUACAO_PAGA
     if lancamento.data_vencimento is None:
@@ -422,6 +457,17 @@ def classificar_alertas_vencimento(
         vencem_hoje=_criar_grupo(vencem_hoje),
         vencem_em_breve=_criar_grupo(vencem_em_breve),
         dias_antecedencia=dias_antecedencia,
+    )
+
+
+def receitas_a_confirmar(lancamentos, hoje: date) -> GrupoAlerta:
+    """Receitas cuja data já chegou e que ainda não foram marcadas como recebidas."""
+    return _criar_grupo(
+        l for l in lancamentos
+        if not l.eh_despesa
+        and not l.pago
+        and l.data_vencimento is not None
+        and l.data_vencimento <= hoje
     )
 
 
@@ -496,7 +542,7 @@ def _buscar(session, colunas, inicio=None, fim=None, tipo=None, pendentes=False)
     return consulta.all()
 
 
-COLUNAS_BASE = ("tipo", "preco", "pago", "data_vencimento")
+COLUNAS_BASE = ("tipo", "preco", "pago", "data_vencimento", "data_pagamento")
 
 
 CHAVE_SALDO_INICIAL = "saldo_inicial"
@@ -569,7 +615,7 @@ def painel_do_mes(session, hoje: date = None) -> Painel:
     inicial = saldo_inicial(session)
 
     inicio, fim = intervalo_do_mes(hoje.year, hoje.month)
-    do_mes = [l for l in linhas if l[3] is not None and inicio <= l[3] < fim]
+    do_mes = [l for l in linhas if l[3] is not None and inicio <= l[3] < fim]  # l[3] = vencimento
 
     disponivel = calcular_disponivel(linhas, hoje, inicial)
 
@@ -638,7 +684,9 @@ def despesas_por_categoria(session, ano: int, mes: int) -> dict:
     }
 
 
-COLUNAS_LANCAMENTO = ("id", "titulo", "tipo", "preco", "pago", "data_vencimento", "categoria")
+COLUNAS_LANCAMENTO = (
+    "id", "titulo", "tipo", "preco", "pago", "data_vencimento", "categoria", "cartao_id", "data_compra",
+)
 
 
 def buscar_lancamentos(session, inicio=None, fim=None, tipo=None, pendentes=False) -> list:
@@ -654,8 +702,10 @@ def buscar_lancamentos(session, inicio=None, fim=None, tipo=None, pendentes=Fals
             pago=bool(pago),
             data_vencimento=data,
             categoria=categoria,
+            cartao_id=cartao_id,
+            data_compra=data_compra,
         )
-        for id_, titulo, tipo_, preco, pago, data, categoria in linhas
+        for id_, titulo, tipo_, preco, pago, data, categoria, cartao_id, data_compra in linhas
     ]
 
 
@@ -676,10 +726,29 @@ def alertas_de_vencimento(
 
     lancamentos = buscar_lancamentos(session, fim=fim, tipo=TIPO_DESPESA, pendentes=True)
 
+    # Compras no cartão viram uma conta só por fatura ("Fatura Nubank").
+    from core.cartoes import juntar_compras_em_faturas, nomes_dos_cartoes
+
+    lancamentos = juntar_compras_em_faturas(lancamentos, nomes_dos_cartoes(session))
+
     return classificar_alertas_vencimento(lancamentos, hoje, dias_antecedencia)
+
+
+def receitas_para_confirmar(session, hoje: date = None) -> GrupoAlerta:
+    """Receitas com data até hoje ainda não confirmadas (ex.: salário atrasado)."""
+    hoje = hoje or date.today()
+    lancamentos = buscar_lancamentos(
+        session, fim=hoje + timedelta(days=1), tipo=TIPO_RECEITA, pendentes=True
+    )
+    return receitas_a_confirmar(lancamentos, hoje)
 
 
 def calendario_do_mes(session, ano: int, mes: int) -> dict:
     """{data: ResumoDia} de todos os lançamentos do mês (despesas e receitas)."""
+    from core.cartoes import juntar_compras_em_faturas, nomes_dos_cartoes
+
     inicio, fim = intervalo_do_mes(ano, mes)
-    return agrupar_lancamentos_por_dia(buscar_lancamentos(session, inicio, fim))
+    lancamentos = juntar_compras_em_faturas(
+        buscar_lancamentos(session, inicio, fim), nomes_dos_cartoes(session)
+    )
+    return agrupar_lancamentos_por_dia(lancamentos)

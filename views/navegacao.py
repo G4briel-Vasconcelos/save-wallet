@@ -11,10 +11,10 @@ def criar_barra_nav(page, indice_ativo=0):
         selected_index=indice_ativo,
         destinations=[
             ft.NavigationBarDestination(icon=ft.Icons.HOME, label="Home"),
-            ft.NavigationBarDestination(icon=ft.Icons.CALENDAR_MONTH, label="Calendario"),
-            ft.NavigationBarDestination(icon=ft.Icons.ADD, label="Nova Divida"),
+            ft.NavigationBarDestination(icon=ft.Icons.CALENDAR_MONTH, label="Calendário"),
+            ft.NavigationBarDestination(icon=ft.Icons.ADD, label="Nova Transação"),
             ft.NavigationBarDestination(icon=ft.Icons.ACCOUNT_BALANCE_WALLET, label="Gastos"),
-            ft.NavigationBarDestination(icon=ft.Icons.INSERT_CHART_OUTLINED, label="Graficos"),
+            ft.NavigationBarDestination(icon=ft.Icons.INSERT_CHART_OUTLINED, label="Gráficos"),
         ],
         on_change=mudar_aba,
     )

@@ -3,6 +3,7 @@ from datetime import date
 import flet as ft
 
 from core import financeiro
+from core.cartoes import rota_do_lancamento
 from core.calendario import (
     NOMES_DIAS_ABREVIADOS,
     NOMES_MESES,
@@ -13,14 +14,15 @@ from core.calendario import (
     proximo_mes,
     semanas_do_mes,
 )
-from core.models import icone_da_categoria
 from core.utils import formatar_moeda
+from views.tema import icone_da_categoria
 
 # Cores de cada situação (as mesmas na grade, nos alertas e na lista)
 COR_VENCIDA = ft.Colors.RED_700
 COR_PENDENTE = ft.Colors.ORANGE_700
 COR_PAGA = ft.Colors.GREY_500
 COR_RECEITA = ft.Colors.GREEN_700
+COR_A_CONFIRMAR = ft.Colors.AMBER_800
 COR_DESTAQUE = ft.Colors.RED_ACCENT_700
 
 MAX_ITENS_NA_LISTA = 60
@@ -337,7 +339,11 @@ def agenda(page, session):
         situacao = financeiro.situacao_de_pagamento(lancamento, hoje)
 
         if situacao == financeiro.SITUACAO_RECEITA:
-            status, cor_status = "Receita", COR_RECEITA
+            status, cor_status = "Recebida", COR_RECEITA
+        elif situacao == financeiro.SITUACAO_RECEITA_A_CONFIRMAR:
+            status, cor_status = "Receita a confirmar", COR_A_CONFIRMAR
+        elif situacao == financeiro.SITUACAO_RECEITA_PREVISTA:
+            status, cor_status = "Receita prevista", COR_RECEITA
         elif situacao == financeiro.SITUACAO_PAGA:
             status, cor_status = "Paga", COR_PAGA
         elif situacao == financeiro.SITUACAO_VENCIDA:
@@ -358,7 +364,7 @@ def agenda(page, session):
 
         async def abrir_detalhes(e):
             # A origem "calendario" faz o botão voltar retornar para cá.
-            await page.push_route(f"/detalhes/{lancamento.id}/calendario")
+            await page.push_route(rota_do_lancamento(lancamento, "/calendario"))
 
         return ft.Container(
             content=ft.Row(

@@ -1,72 +1,84 @@
-import flet as ft
-from sqlalchemy import Boolean, Column, Date, Float, Integer, String, event
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import Boolean, Column, Date, ForeignKey, Integer, String, event
+from sqlalchemy.types import TypeDecorator
 
 from core.database import Base
 from core.utils import TIPO_DESPESA, TIPO_RECEITA  # noqa: F401 (reexportados)
 
-ICONES_CATEGORIAS = {
-    # despesas
-    "alimentação": ft.Icons.RESTAURANT,
-    "transporte": ft.Icons.DIRECTIONS_CAR,
-    "casa": ft.Icons.HOME,
-    "saúde": ft.Icons.MEDICAL_SERVICES,
-    "educação": ft.Icons.SCHOOL,
-    "lazer": ft.Icons.AIRPLANEMODE_ACTIVE,
-    # receitas
-    "salário": ft.Icons.PAYMENTS,
-    "renda extra": ft.Icons.ATTACH_MONEY,
-}
+CENTAVOS = Decimal("0.01")
 
 
-def icone_da_categoria(categoria):
-    """Devolve o ícone da categoria (ou um ponto de interrogação se não existir)."""
-    return ICONES_CATEGORIAS.get((categoria or "").strip().lower(), ft.Icons.HELP_OUTLINE)
+class Centavos(TypeDecorator):
+    """
+    Dinheiro guardado como INTEIRO em centavos (R$ 12,34 -> 1234) e lido
+    como Decimal. Assim o banco nunca guarda 35.099999999.
+    """
+
+    impl = Integer
+    cache_ok = True
+
+    def process_bind_param(self, valor, dialect):
+        if valor is None:
+            return None
+        decimal = Decimal(str(valor)).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+        return int(decimal * 100)
+
+    def process_result_value(self, valor, dialect):
+        if valor is None:
+            return None
+        return (Decimal(valor) / 100).quantize(CENTAVOS)
 
 
 class Produto(Base):
+    """Uma transação (despesa ou receita). O nome da tabela ficou por compatibilidade."""
+
     __tablename__ = "Produto"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     titulo = Column(String)
-    preco = Column(Float)  # despesa = negativo, receita = positivo
-    data_vencimento = Column(Date)
+    # Coluna "valor_centavos" no banco; no código continua `preco` (Decimal):
+    # despesa = negativo, receita = positivo.
+    preco = Column("valor_centavos", Centavos)
+    data_vencimento = Column(Date)  # despesa: vencimento | receita: data prevista
     categoria = Column(String)
     sub_categoria = Column(String)
     tipo = Column(String)
+    # Despesa: paga. Receita: recebida (confirmada pela pessoa).
     pago = Column(Boolean, default=False)
+    data_pagamento = Column(Date)  # quando foi paga/recebida (preenchida automaticamente)
+
+    # Parcelas e lançamentos fixos criados juntos compartilham o mesmo serie_id.
+    serie_id = Column(String, index=True)
+    parcela_numero = Column(Integer)  # só em parcelas: 2 de "(2/10)"
+    parcela_total = Column(Integer)   # só em parcelas: 10 de "(2/10)"
+    recorrente = Column(Boolean, default=False)  # gasto/receita fixa
+
+    # Compra no cartão: data_vencimento = vencimento da fatura; data_compra = dia da compra.
+    cartao_id = Column(Integer, ForeignKey("cartao.id"), index=True)
+    data_compra = Column(Date)
 
     @property
     def eh_despesa(self):
         return self.tipo == TIPO_DESPESA
 
-    @classmethod
-    def calcular_saldo_atual(cls, session):
-        """
-        Mantido por compatibilidade. A regra vive em core/financeiro.py,
-        que é a fonte única dos números do app.
-        """
-        from core import financeiro
 
-        return float(financeiro.saldo_em_caixa(session))
+class Cartao(Base):
+    """Cartão de crédito: as compras caem na fatura pelo dia de fechamento."""
 
-    @property
-    def icone_nome(self):
-        return icone_da_categoria(self.categoria)
+    __tablename__ = "cartao"
 
-    @property
-    def icone_cor(self):
-        tipo_limpo = self.tipo.strip() if self.tipo else ""
-
-        mapeamento = {
-            TIPO_DESPESA: ft.Colors.RED_ACCENT_700,
-            TIPO_RECEITA: ft.Colors.GREEN_ACCENT_700,
-        }
-
-        return mapeamento.get(tipo_limpo, ft.Colors.GREY_400)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    nome = Column(String, nullable=False)
+    dia_fechamento = Column(Integer, nullable=False)
+    dia_vencimento = Column(Integer, nullable=False)
+    limite = Column("limite_centavos", Centavos)  # opcional
+    ativo = Column(Boolean, default=True)
 
 
 class Configuracao(Base):
-    """Pares chave/valor do app (ex.: o saldo inicial). Tabela nova: o create_all a cria."""
+    """Pares chave/valor do app (ex.: o saldo inicial e a versão do esquema)."""
 
     __tablename__ = "configuracao"
 
@@ -76,12 +88,27 @@ class Configuracao(Base):
 
 @event.listens_for(Produto, "before_insert")
 @event.listens_for(Produto, "before_update")
-def _garantir_sinal_do_valor(mapper, connection, produto):
-    """Mantém o sinal do preço coerente com o tipo, mesmo que alguma tela erre."""
+def _manter_coerencia(mapper, connection, produto):
+    """
+    Regras que valem para qualquer tela:
+      - `pago` nunca vazio (None vira False);
+      - sinal do preço segue o tipo (despesa negativa, receita positiva);
+      - data_pagamento é preenchida com hoje ao marcar como pago/recebido
+        e apagada ao desmarcar.
+    """
+    if produto.pago is None:
+        produto.pago = False
+
+    if produto.pago and produto.data_pagamento is None:
+        produto.data_pagamento = date.today()
+    elif not produto.pago:
+        produto.data_pagamento = None
+
     if produto.preco is None:
         return
 
+    preco = Decimal(str(produto.preco))
     if produto.tipo == TIPO_DESPESA:
-        produto.preco = -abs(produto.preco)
+        produto.preco = -abs(preco)
     elif produto.tipo == TIPO_RECEITA:
-        produto.preco = abs(produto.preco)
+        produto.preco = abs(preco)
