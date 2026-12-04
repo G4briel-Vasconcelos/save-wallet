@@ -16,7 +16,14 @@ from core.utils import (
     TIPO_RECEITA,
     formatar_moeda,
 )
-from views.tema import icone_da_categoria
+from views.tema import (
+    COR_CARTAO,
+    COR_SOMBRA,
+    COR_TEXTO,
+    COR_TEXTO_SUAVE,
+    COR_TRILHA,
+    icone_da_categoria,
+)
 
 CATEGORIA_PADRAO = {TIPO_DESPESA: "Casa", TIPO_RECEITA: "Salário"}
 
@@ -29,7 +36,7 @@ def dividas_view(page, session):
     tipo_transacao = {"valor": TIPO_DESPESA}
 
     def avisar(mensagem, cor=None):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     container_icone = ft.Container(
         content=ft.Icon(icone_da_categoria(CATEGORIA_PADRAO[TIPO_DESPESA]), size=30),
@@ -42,7 +49,7 @@ def dividas_view(page, session):
         # O título pode ser um texto simples ou um ft.Text que muda depois (ex.: "Data").
         if isinstance(titulo, str):
             titulo = ft.Text(
-                titulo, size=18, color=ft.Colors.BLACK, weight="bold", expand=True
+                titulo, size=18, color=COR_TEXTO, weight="bold", expand=True
             )
 
         return ft.Container(
@@ -56,12 +63,12 @@ def dividas_view(page, session):
                     ),
                 ]
             ),
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=COR_CARTAO,
             padding=20,
             border_radius=15,
             shadow=ft.BoxShadow(
                 blur_radius=10,
-                color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+                color=COR_SOMBRA,
                 offset=ft.Offset(0, 4),
             ),
         )
@@ -69,7 +76,7 @@ def dividas_view(page, session):
     # ---------------- DATA ----------------
     # Despesa: data de vencimento. Receita: data de recebimento.
     titulo_data = ft.Text(
-        "Data de vencimento", size=18, color=ft.Colors.BLACK, weight="bold", expand=True
+        "Data de vencimento", size=18, color=COR_TEXTO, weight="bold", expand=True
     )
     texto_data = ft.Text("", size=16, weight="bold")
     icone_data = ft.Icon(ft.Icons.CALENDAR_MONTH, size=30)
@@ -240,7 +247,7 @@ def dividas_view(page, session):
 
     seletor_pagamento = ft.Dropdown(
         value=CONTA,
-        options=[ft.DropdownOption(key=CONTA, text="Débito")]
+        options=[ft.DropdownOption(key=CONTA, text="Dinheiro")]
         + [ft.DropdownOption(key=k, text=f"Cartão {c.nome}") for k, c in cartoes.items()],
         on_select=ao_escolher_pagamento,
         expand=True,
@@ -262,8 +269,8 @@ def dividas_view(page, session):
     campo_parcelas = ft.TextField(
         label="Quantos meses?",
         value="1",
-        bgcolor=ft.Colors.WHITE,
-        color=ft.Colors.BLACK,
+        bgcolor=COR_CARTAO,
+        color=COR_TEXTO,
         expand=True,
     )
 
@@ -321,7 +328,7 @@ def dividas_view(page, session):
 
     # Caixa "sempre" (despesa: "Gasto fixo" | receita: "Repetir")
     titulo_sempre = ft.Text(
-        "Gasto fixo", size=18, color=ft.Colors.BLACK, weight="bold", expand=True
+        "Gasto fixo", size=18, color=COR_TEXTO, weight="bold", expand=True
     )
     box_sempre = estilizar_campo(titulo_sempre, container_sempre)
 
@@ -373,12 +380,12 @@ def dividas_view(page, session):
         # Botões
         if eh_receita:
             btn_receita.style = ft.ButtonStyle(bgcolor=ft.Colors.GREEN_ACCENT_700, color=ft.Colors.WHITE)
-            btn_despesa.style = ft.ButtonStyle(bgcolor=ft.Colors.BLACK_12, color=ft.Colors.WHITE_54)
+            btn_despesa.style = ft.ButtonStyle(bgcolor=COR_TRILHA, color=COR_TEXTO_SUAVE)
             btn_salvar.bgcolor = ft.Colors.GREEN_ACCENT_700
             btn_salvar.content = ft.Text("Salvar Receita", color="white")
         else:
             btn_despesa.style = ft.ButtonStyle(bgcolor=ft.Colors.RED_ACCENT_700, color=ft.Colors.WHITE)
-            btn_receita.style = ft.ButtonStyle(bgcolor=ft.Colors.BLACK_12, color=ft.Colors.WHITE_54)
+            btn_receita.style = ft.ButtonStyle(bgcolor=COR_TRILHA, color=COR_TEXTO_SUAVE)
             btn_salvar.bgcolor = ft.Colors.RED_ACCENT_700
             btn_salvar.content = ft.Text("Salvar Despesa", color="white")
 
@@ -402,18 +409,18 @@ def dividas_view(page, session):
         content="Receita",
         data=TIPO_RECEITA,
         on_click=selecionar_tipo,
-        style=ft.ButtonStyle(bgcolor=ft.Colors.BLACK_12, color=ft.Colors.WHITE),
+        style=ft.ButtonStyle(bgcolor=COR_TRILHA, color=COR_TEXTO_SUAVE),
         expand=True,
     )
 
     seletor_tipo = ft.Container(
         content=ft.Row([btn_despesa, btn_receita], spacing=0),
-        bgcolor=ft.Colors.WHITE,
+        bgcolor=COR_CARTAO,
         padding=20,
         border_radius=15,
         shadow=ft.BoxShadow(
             blur_radius=10,
-            color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+            color=COR_SOMBRA,
             offset=ft.Offset(0, 4),
         ),
     )

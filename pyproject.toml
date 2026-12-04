@@ -1,0 +1,54 @@
+[project]
+name = "save_wallet"
+version = "1.0.0"
+description = "Controle de finanças pessoais"
+requires-python = ">=3.10"
+dependencies = [
+    "flet==1.1.4",
+    "flet-charts==1.1.4",
+    # 2.1: o greenlet virou opcional. Com a 2.0 o `flet build web` falhava
+    # procurando greenlet (que não existe para o navegador).
+    "sqlalchemy==2.1.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov",
+]
+
+# ---------- flet build apk / flet build web ----------
+[tool.flet]
+product = "Save Wallet"
+org = "com.savewallet"          # o pacote fica com.savewallet.save_wallet: não mude depois de instalar
+
+[tool.flet.app]
+path = "."
+module = "main"
+# O que não vai dentro do APK (env/, .git e __pycache__ já ficam de fora sozinhos).
+exclude = [
+    "backups",
+    "save_wallet.db",
+    "save_wallet.db-journal",
+    "save_wallet.log",
+    "test_wallet.db",
+    "tests",
+    "pytest.ini",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "componets",
+    "{core,views,components}",
+    "build",
+    "env",
+]
+
+[tool.flet.android]
+split_per_abi = true            # um APK por arquitetura: bem menor; use o arm64-v8a
+
+# ---------- flet build web (versão para iPhone, publicada no GitHub Pages) ----------
+[tool.flet.web]
+base_url = "save-wallet"        # o site fica em https://<usuario>.github.io/save-wallet/
+route_url_strategy = "hash"     # endereços com #/rota: o GitHub Pages não sabe abrir /calendario
+pwa_short_name = "Save Wallet"
+pwa_theme_color = "#D50000"     # vermelho da barra do app
+pwa_background_color = "#FAFAFA"

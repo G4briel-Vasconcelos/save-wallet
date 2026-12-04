@@ -2,10 +2,12 @@ import logging
 
 import flet as ft
 
-from core.database import BASE_DIR, criar_sessao, init_db
+from core import armazenamento_web  # versão web
+from core.database import LOG_PATH, criar_sessao, init_db
 from core.rotas import destino_de_volta, interpretar_rota_de_registro, origem_da_rota, rota_de_volta
 from views.add_dividas import dividas_view
 from views.calendario import agenda
+from views.dados import dados_view
 from core.cartoes import interpretar_rota_da_fatura
 from views.cartoes import cartoes_view
 from views.detalhes_divida import detalhes_view
@@ -18,6 +20,10 @@ from views.lista_dividas import lista_divida
 from views.navegacao import criar_barra_nav
 from views.pendencias import pendencias_view
 from views.planejamento import planejamento_view
+from core.tutorial import rota_inicial  # tutorial
+from views.tutorial import tutorial_view  # tutorial
+from core.aparencia import OPCOES_TEMA, ler_tema, salvar_tema  # modo escuro
+from views.tema import COR_FUNDO, COR_TEMA, COR_TEXTO_SUAVE, aplicar_tema  # modo escuro
 
 log = logging.getLogger("save_wallet")
 
@@ -49,7 +55,7 @@ def criar_view_erro(ao_voltar):
         vertical_alignment=ft.MainAxisAlignment.CENTER,
         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
         controls=[
-            ft.Icon(ft.Icons.ERROR_OUTLINE, size=64, color=ft.Colors.RED_ACCENT_700),
+            ft.Icon(ft.Icons.ERROR_OUTLINE, size=64, color=COR_TEMA),
             ft.Text(
                 "Algo deu errado ao abrir esta tela.",
                 size=18,
@@ -59,7 +65,7 @@ def criar_view_erro(ao_voltar):
             ft.Text(
                 "Tente voltar ao início. Se o problema continuar, veja a mensagem no terminal.",
                 size=13,
-                color=ft.Colors.GREY_600,
+                color=COR_TEXTO_SUAVE,
                 text_align=ft.TextAlign.CENTER,
             ),
             ft.Button(
@@ -72,19 +78,71 @@ def criar_view_erro(ao_voltar):
     )
 
 
+def criar_botao_tema(page, session):  # modo escuro
+    """Ícone de lua na barra da Home: escolhe claro, escuro ou seguir o sistema."""
+    atual = ler_tema(session)
+    itens = []
+
+    def escolher(tema):
+        def handler(e):
+            try:
+                salvar_tema(session, tema)
+            except Exception:
+                log.exception("não foi possível salvar o tema")
+            aplicar_tema(page, tema)
+            for item in itens:
+                item.checked = item.data == tema
+            page.update()
+
+        return handler
+
+    for tema, texto in OPCOES_TEMA:
+        itens.append(
+            ft.PopupMenuItem(content=texto, checked=tema == atual, data=tema, on_click=escolher(tema))
+        )
+
+    return ft.PopupMenuButton(
+        icon=ft.Icons.DARK_MODE_OUTLINED,
+        icon_color="white",
+        tooltip="Aparência (claro ou escuro)",
+        items=itens,
+    )
+
+
 def construir_view(page, session, rota):
     """Devolve a tela da rota, ou None se a rota não existir."""
     if rota == "/":
+        async def abrir_backup(e):
+            await page.push_route("/dados")
+
+        async def abrir_tutorial(e):  # tutorial
+            await page.push_route("/tutorial")
+
         # Mesmo padrão das outras telas: barra vermelha no topo e fundo claro.
         return ft.View(
             route="/",
             padding=0,
-            bgcolor=ft.Colors.GREY_50,
+            bgcolor=COR_FUNDO,
             appbar=ft.AppBar(
                 title=ft.Text("Save Wallet", weight="bold"),
                 center_title=True,
                 bgcolor=ft.Colors.RED_ACCENT_700,
                 color="white",
+                actions=[
+                    criar_botao_tema(page, session),  # modo escuro
+                    ft.IconButton(  # tutorial
+                        ft.Icons.HELP_OUTLINE,
+                        icon_color="white",
+                        tooltip="Ver o tutorial",
+                        on_click=abrir_tutorial,
+                    ),
+                    ft.IconButton(
+                        ft.Icons.SETTINGS_BACKUP_RESTORE,
+                        icon_color="white",
+                        tooltip="Backup dos dados",
+                        on_click=abrir_backup,
+                    ),
+                ],
             ),
             controls=[ft.Container(content=home_view(page, session), padding=12, expand=True)],
             navigation_bar=criar_barra_nav(page, 0),
@@ -114,6 +172,12 @@ def construir_view(page, session, rota):
     if rota == "/metas":
         return metas_view(page, session)
 
+    if rota == "/dados":
+        return dados_view(page, session)
+
+    if rota == "/tutorial":  # tutorial
+        return tutorial_view(page, session)
+
     if rota.startswith("/fatura/"):
         cartao_id, vencimento = interpretar_rota_da_fatura(rota)
         if cartao_id is None:
@@ -139,13 +203,14 @@ def construir_view(page, session, rota):
 async def main(page: ft.Page):
     # Banco de dados (configuração única em core/database.py). Fica aqui, e não no
     # import do módulo, para importar main.py não ter efeito colateral.
+    await armazenamento_web.carregar()  # versão web: traz o banco salvo no navegador
     init_db()
     session = criar_sessao()
 
     page.title = "Save Wallet"
     page.window.width = 450
     page.window.height = 650
-    page.theme_mode = ft.ThemeMode.LIGHT
+    aplicar_tema(page, ler_tema(session))  # modo escuro (antes: sempre ThemeMode.LIGHT)
 
     async def ir_para_inicio(e):
         if page.route == "/":
@@ -190,16 +255,19 @@ async def main(page: ft.Page):
     page.on_view_pop = view_pop
 
     page.route = "/"
-    await route_change(None)
+    if rota_inicial(session) == "/tutorial":  # tutorial: só na primeira vez
+        await page.push_route("/tutorial")
+    else:
+        await route_change(None)
 
 
 if __name__ == "__main__":
+    handlers = [logging.StreamHandler()]
+    if not armazenamento_web.no_navegador():  # versão web: sem arquivo de log no navegador
+        handlers.append(logging.FileHandler(LOG_PATH, encoding="utf-8"))
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        handlers=[
-            logging.StreamHandler(),
-            logging.FileHandler(BASE_DIR / "save_wallet.log", encoding="utf-8"),
-        ],
+        handlers=handlers,
     )
     ft.run(main)

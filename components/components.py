@@ -1,7 +1,7 @@
 import flet as ft
 
 from core.utils import formatar_moeda
-from views.tema import cor_do_tipo, icone_da_categoria
+from views.tema import COR_ICONE_SUAVE, COR_TEXTO_SUAVE, cor_do_tipo, icone_da_categoria
 
 
 def criar_divida(produto):
@@ -31,12 +31,12 @@ def criar_divida(produto):
             ft.Column(
                 [
                     ft.Text(produto.titulo or "Sem título", size=18, weight="bold"),
-                    ft.Text(data, size=12, weight="bold", color="grey"),
+                    ft.Text(data, size=12, weight="bold", color=COR_TEXTO_SUAVE),
                 ],
                 expand=True,
                 spacing=5,
             ),
             ft.Text(formatar_moeda(produto.preco), size=16, weight="bold"),
-            ft.Icon(ft.Icons.CHEVRON_RIGHT, color="grey"),
+            ft.Icon(ft.Icons.CHEVRON_RIGHT, color=COR_ICONE_SUAVE),
         ]
     )

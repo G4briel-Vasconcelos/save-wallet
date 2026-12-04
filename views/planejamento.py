@@ -9,10 +9,11 @@ from core import planejamento as pl
 from core.mes import mes_anterior, mes_atual, mes_seguinte, rotulo_mes
 from core.utils import CORES_SUBCATEGORIAS, SUBCATEGORIAS, formatar_moeda
 from views.comum import cartao, tela_com_voltar, titulo_secao
+from views.tema import COR_TEXTO_SUAVE, COR_TRILHA, COR_POSITIVO, COR_NEGATIVO
 
-COR_OK = ft.Colors.GREEN_700
+COR_OK = COR_POSITIVO
 COR_ATENCAO = ft.Colors.AMBER_800
-COR_RUIM = ft.Colors.RED_700
+COR_RUIM = COR_NEGATIVO
 ABREV = ("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
 
 
@@ -21,7 +22,7 @@ def planejamento_view(page, session):
     raiz = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def avisar(mensagem, cor=ft.Colors.GREEN_700):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     # ---------------- ORÇAMENTO ----------------
     def linha_orcamento(l: pl.LinhaOrcamento):
@@ -50,7 +51,7 @@ def planejamento_view(page, session):
                         ft.Text(f"{formatar_moeda(l.usado)} de {formatar_moeda(l.limite)}", size=13),
                     ],
                 ),
-                ft.ProgressBar(value=min(l.fracao, 1.0), color=cor, bgcolor=ft.Colors.GREY_200,
+                ft.ProgressBar(value=min(l.fracao, 1.0), color=cor, bgcolor=COR_TRILHA,
                                bar_height=8, border_radius=4),
                 ft.Text(detalhe, size=12, color=cor, weight="bold"),
             ],
@@ -105,12 +106,12 @@ def planejamento_view(page, session):
     def card_orcamento(o: pl.Orcamento):
         if o.renda <= 0:
             corpo = [ft.Text("Cadastre as receitas deste mês para o app calcular o orçamento.",
-                             size=13, color=ft.Colors.GREY_700)]
+                             size=13, color=COR_TEXTO_SUAVE)]
         else:
             corpo = [linha_orcamento(l) for l in o.linhas]
             if o.sem_prioridade:
                 corpo.append(ft.Text(f"Gastos sem prioridade: {formatar_moeda(o.sem_prioridade)}",
-                                     size=12, color=ft.Colors.GREY_600))
+                                     size=12, color=COR_TEXTO_SUAVE))
 
         return cartao(ft.Column(
             [
@@ -136,7 +137,7 @@ def planejamento_view(page, session):
 
         def bloco(rotulo, valor, cor):
             return ft.Column(
-                [ft.Text(rotulo, size=11, color=ft.Colors.GREY_600),
+                [ft.Text(rotulo, size=11, color=COR_TEXTO_SUAVE),
                  ft.Text(valor, size=15, weight="bold", color=cor)],
                 spacing=2,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -172,7 +173,7 @@ def planejamento_view(page, session):
                     ft.Text(f"{ABREV[c.mes - 1]}/{str(c.ano)[2:]}", width=52, size=12, weight="bold"),
                     ft.Container(
                         content=ft.ProgressBar(value=float(c.total / maior), color=ft.Colors.RED_ACCENT_400,
-                                               bgcolor=ft.Colors.GREY_200, bar_height=10, border_radius=5),
+                                               bgcolor=COR_TRILHA, bar_height=10, border_radius=5),
                         expand=True,
                     ),
                     ft.Text(formatar_moeda(c.total), size=12, width=95, text_align=ft.TextAlign.RIGHT),
@@ -185,7 +186,7 @@ def planejamento_view(page, session):
 
         if not any(c.total for c in lista):
             linhas = [ft.Text("Nenhuma parcela ou gasto fixo pendente nos próximos meses.",
-                              size=13, color=ft.Colors.GREY_700)]
+                              size=13, color=COR_TEXTO_SUAVE)]
 
         return cartao(ft.Column(
             [

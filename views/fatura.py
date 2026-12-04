@@ -10,7 +10,7 @@ from core.models import Cartao
 from core.utils import formatar_moeda
 from views.cartoes import SITUACOES
 from views.comum import cartao as card, tela_com_voltar
-from views.tema import icone_da_categoria
+from views.tema import COR_ICONE_SUAVE, COR_TEXTO_SUAVE, icone_da_categoria
 
 
 def fatura_view(page, session, cartao_id: int, vencimento: date = None):
@@ -34,7 +34,8 @@ def fatura_view(page, session, cartao_id: int, vencimento: date = None):
         def handler(e):
             servicos.pagar_fatura(session, cartao.id, fatura.vencimento, pago=not fatura.paga)
             page.show_dialog(ft.SnackBar(
-                content=ft.Text("Pagamento desfeito." if fatura.paga else "Fatura marcada como paga!"),
+                content=ft.Text("Pagamento desfeito." if fatura.paga else "Fatura marcada como paga!",
+                                color=ft.Colors.WHITE),
                 bgcolor=ft.Colors.GREEN_700,
             ))
             montar()
@@ -54,11 +55,11 @@ def fatura_view(page, session, cartao_id: int, vencimento: date = None):
                     ),
                     ft.Column(
                         [ft.Text(item.titulo or "Sem título", size=14, weight="bold"),
-                         ft.Text(f"Compra {compra:%d/%m/%Y}", size=12, color=ft.Colors.GREY_600)],
+                         ft.Text(f"Compra {compra:%d/%m/%Y}", size=12, color=COR_TEXTO_SUAVE)],
                         spacing=1, expand=True,
                     ),
                     ft.Text(formatar_moeda(item.valor), size=14, weight="bold"),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="grey"),
+                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color=COR_ICONE_SUAVE),
                 ]
             ),
             on_click=abrir,
@@ -70,7 +71,7 @@ def fatura_view(page, session, cartao_id: int, vencimento: date = None):
         faturas = c.faturas_do_cartao(session, cartao)
         if not faturas:
             raiz.controls = [card(ft.Text("Nenhuma compra lançada neste cartão ainda.",
-                                          color=ft.Colors.GREY_700))]
+                                          color=COR_TEXTO_SUAVE))]
             page.update()
             return
 
@@ -99,7 +100,7 @@ def fatura_view(page, session, cartao_id: int, vencimento: date = None):
                 ft.Text(situacao, size=14, weight="bold", color=cor),
                 ft.Text(f"Fecha em {fatura.fechamento:%d/%m/%Y} · {len(fatura.itens)} "
                         f"{'compra' if len(fatura.itens) == 1 else 'compras'}",
-                        size=12, color=ft.Colors.GREY_600),
+                        size=12, color=COR_TEXTO_SUAVE),
                 ft.Row([ft.Button(
                     content="Desfazer pagamento" if fatura.paga else "Pagar fatura",
                     icon=ft.Icons.UNDO if fatura.paga else ft.Icons.CHECK,

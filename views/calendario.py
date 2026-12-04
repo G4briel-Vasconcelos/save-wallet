@@ -13,13 +13,22 @@ from core.calendario import (
 )
 from core.utils import formatar_moeda
 from views.seletor_mes import seletor_de_mes
-from views.tema import icone_da_categoria
+from views.tema import (
+    COR_CARTAO,
+    COR_ICONE_SUAVE,
+    COR_NEGATIVO,
+    COR_POSITIVO,
+    COR_SOMBRA,
+    COR_TEXTO,
+    COR_TEXTO_SUAVE,
+    icone_da_categoria,
+)
 
 # Cores de cada situação (as mesmas na grade, nos alertas e na lista)
-COR_VENCIDA = ft.Colors.RED_700
+COR_VENCIDA = COR_NEGATIVO
 COR_PENDENTE = ft.Colors.ORANGE_700
 COR_PAGA = ft.Colors.GREY_500
-COR_RECEITA = ft.Colors.GREEN_700
+COR_RECEITA = COR_POSITIVO
 COR_A_CONFIRMAR = ft.Colors.AMBER_800
 COR_DESTAQUE = ft.Colors.RED_ACCENT_700
 
@@ -105,12 +114,12 @@ def agenda(page, session):
     def cartao(conteudo, padding=12):
         return ft.Container(
             content=conteudo,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=COR_CARTAO,
             padding=padding,
             border_radius=15,
             shadow=ft.BoxShadow(
                 blur_radius=10,
-                color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+                color=COR_SOMBRA,
                 offset=ft.Offset(0, 4),
             ),
         )
@@ -158,7 +167,7 @@ def agenda(page, session):
                         ft.Text(
                             "Nenhuma conta vencida ou perto de vencer.",
                             size=13,
-                            color=ft.Colors.GREY_700,
+                            color=COR_TEXTO_SUAVE,
                             expand=True,
                         ),
                     ],
@@ -210,7 +219,7 @@ def agenda(page, session):
                         "Alertas de vencimento",
                         size=13,
                         weight="bold",
-                        color=ft.Colors.GREY_700,
+                        color=COR_TEXTO_SUAVE,
                     ),
                     *linhas,
                 ],
@@ -260,7 +269,7 @@ def agenda(page, session):
                         str(dia.day),
                         size=14,
                         weight="bold" if (eh_hoje or selecionado) else "w500",
-                        color=COR_DESTAQUE if eh_hoje else ft.Colors.BLACK,
+                        color=COR_DESTAQUE if eh_hoje else COR_TEXTO,
                     ),
                     ft.Row(pontos, alignment=ft.MainAxisAlignment.CENTER, spacing=3),
                 ],
@@ -276,7 +285,7 @@ def agenda(page, session):
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    content=ft.Text(nome, size=12, weight="bold", color=ft.Colors.GREY_600),
+                    content=ft.Text(nome, size=12, weight="bold", color=COR_TEXTO_SUAVE),
                 )
                 for nome in NOMES_DIAS_ABREVIADOS
             ],
@@ -293,7 +302,7 @@ def agenda(page, session):
     def criar_legenda():
         def item(cor, texto):
             return ft.Row(
-                [ponto(cor), ft.Text(texto, size=11, color=ft.Colors.GREY_600)],
+                [ponto(cor), ft.Text(texto, size=11, color=COR_TEXTO_SUAVE)],
                 spacing=4,
                 tight=True,
             )
@@ -360,17 +369,17 @@ def agenda(page, session):
                         spacing=3,
                     ),
                     ft.Text(formatar_moeda(valor), size=15, weight="bold"),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="grey"),
+                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color=COR_ICONE_SUAVE),
                 ]
             ),
             on_click=abrir_detalhes,
             ink=True,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=COR_CARTAO,
             padding=14,
             border_radius=15,
             shadow=ft.BoxShadow(
                 blur_radius=10,
-                color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+                color=COR_SOMBRA,
                 offset=ft.Offset(0, 4),
             ),
         )
@@ -378,7 +387,7 @@ def agenda(page, session):
     def criar_mini_total(titulo, valor, cor):
         return ft.Column(
             [
-                ft.Text(titulo, size=11, color=ft.Colors.GREY_600, weight="bold"),
+                ft.Text(titulo, size=11, color=COR_TEXTO_SUAVE, weight="bold"),
                 ft.Text(formatar_moeda(valor), size=14, weight="bold", color=cor),
             ],
             spacing=2,
@@ -405,7 +414,7 @@ def agenda(page, session):
                                 ft.Text(
                                     f"{_plural(grupo.quantidade, 'conta', 'contas')}  •  {formatar_moeda(grupo.total)}",
                                     size=12,
-                                    color=ft.Colors.GREY_600,
+                                    color=COR_TEXTO_SUAVE,
                                 ),
                             ],
                             expand=True,
@@ -454,7 +463,7 @@ def agenda(page, session):
                     content=ft.Text(
                         "Nenhum lançamento neste dia.",
                         size=13,
-                        color=ft.Colors.GREY_600,
+                        color=COR_TEXTO_SUAVE,
                     ),
                 )
             )
@@ -466,7 +475,7 @@ def agenda(page, session):
                     ft.Text(
                         f"+ {len(itens) - MAX_ITENS_NA_LISTA} lançamentos não exibidos",
                         size=12,
-                        color=ft.Colors.GREY_600,
+                        color=COR_TEXTO_SUAVE,
                     )
                 )
 

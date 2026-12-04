@@ -8,10 +8,11 @@ from core import metas as m
 from core.servicos import ErroDeValidacao, ler_valor_positivo
 from core.utils import formatar_moeda
 from views.comum import cartao as card, tela_com_voltar, titulo_secao
+from views.tema import COR_TEXTO_SUAVE, COR_TRILHA, COR_POSITIVO, COR_NEGATIVO
 
-COR_OK = ft.Colors.GREEN_700
+COR_OK = COR_POSITIVO
 COR_ATENCAO = ft.Colors.AMBER_800
-COR_RUIM = ft.Colors.RED_700
+COR_RUIM = COR_NEGATIVO
 
 
 def _meses(x: float) -> str:
@@ -23,8 +24,8 @@ def metas_view(page, session):
     hoje = date.today()
     raiz = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
 
-    def avisar(mensagem, cor=COR_OK):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+    def avisar(mensagem, cor=ft.Colors.GREEN_700):
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     # ---------------- DIÁLOGOS ----------------
     def abrir_movimento(meta: m.ProgressoMeta, resgate: bool):
@@ -131,7 +132,7 @@ def metas_view(page, session):
         page.show_dialog(ft.AlertDialog(
             modal=True,
             title=ft.Text("Reserva de emergência" if tipo == m.TIPO_RESERVA else ("Editar meta" if existente else "Nova meta")),
-            content=ft.Column([nome, meses, valor, linha_prazo, ft.Text(ajuda, size=12, color=ft.Colors.GREY_600), erro],
+            content=ft.Column([nome, meses, valor, linha_prazo, ft.Text(ajuda, size=12, color=COR_TEXTO_SUAVE), erro],
                               tight=True, spacing=10),
             actions=acoes,
         ))
@@ -140,7 +141,7 @@ def metas_view(page, session):
     def botoes(p):
         return ft.Row(
             [
-                ft.Button(content="Guardar", icon=ft.Icons.ADD, bgcolor=COR_OK, color="white",
+                ft.Button(content="Guardar", icon=ft.Icons.ADD, bgcolor=ft.Colors.GREEN_700, color="white",
                           on_click=lambda e: abrir_movimento(p, False), expand=True),
                 ft.OutlinedButton(content="Resgatar", icon=ft.Icons.REMOVE,
                                   on_click=lambda e: abrir_movimento(p, True), expand=True,
@@ -160,7 +161,7 @@ def metas_view(page, session):
         )
 
     def barra(p, cor):
-        return ft.ProgressBar(value=p.fracao, color=cor, bgcolor=ft.Colors.GREY_200, bar_height=10, border_radius=5)
+        return ft.ProgressBar(value=p.fracao, color=cor, bgcolor=COR_TRILHA, bar_height=10, border_radius=5)
 
     def card_reserva(p: m.ProgressoMeta):
         cobertos = p.meses_cobertos
@@ -178,12 +179,12 @@ def metas_view(page, session):
             ))
         else:
             linhas.append(ft.Text("Cadastre suas despesas essenciais para o app calcular a reserva ideal.",
-                                  size=12, color=ft.Colors.GREY_700))
+                                  size=12, color=COR_TEXTO_SUAVE))
         linhas.append(ft.Text(
             "Reserva completa! Agora os próximos aportes podem ir para outras metas." if p.concluida
             else f"Faltam {formatar_moeda(p.falta)}. A reserva vem antes dos outros investimentos: "
                  "é ela que evita dívida quando algo inesperado acontece.",
-            size=12, color=ft.Colors.GREY_700,
+            size=12, color=COR_TEXTO_SUAVE,
         ))
         linhas.append(botoes(p))
         return card(ft.Column(linhas, spacing=8))
@@ -227,7 +228,7 @@ def metas_view(page, session):
                 titulo_secao("Reserva de emergência", "O primeiro passo antes de qualquer outro investimento."),
                 ft.Text(sugestao, size=13),
                 ft.Row([ft.Button(content="Criar minha reserva", icon=ft.Icons.SHIELD_OUTLINED,
-                                  bgcolor=COR_OK, color="white", expand=True,
+                                  bgcolor=ft.Colors.GREEN_700, color="white", expand=True,
                                   on_click=lambda e: abrir_formulario(m.TIPO_RESERVA))]),
             ], spacing=8)))
 

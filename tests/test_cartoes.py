@@ -178,7 +178,8 @@ def _comprar(session, cartao, **kw):
     session.commit()
 
 
-def test_fluxo_completo_do_cartao(session):
+def test_fluxo_completo_do_cartao(session, congelar_hoje):
+    congelar_hoje(HOJE)
     nu = _cartao(session)
     session.add(Produto(titulo="Salário", preco=3000, tipo="Receita", pago=True,
                         data_vencimento=date(2026, 12, 1)))

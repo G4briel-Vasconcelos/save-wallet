@@ -17,7 +17,13 @@ from core import financeiro, planejamento, servicos
 from core.cartoes import rota_do_lancamento
 from core.utils import formatar_moeda
 from views.comum import cartao, tela_com_voltar, titulo_secao
-from views.tema import cor_do_tipo, icone_da_categoria
+from views.tema import (
+    COR_ICONE_SUAVE,
+    COR_POSITIVO,
+    COR_TEXTO_SUAVE,
+    cor_do_tipo,
+    icone_da_categoria,
+)
 
 
 def pendencias_view(page, session):
@@ -25,7 +31,7 @@ def pendencias_view(page, session):
     raiz = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def avisar(mensagem, cor=ft.Colors.GREEN_700):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     def linha_lancamento(item, caixa):
         atraso = (hoje - item.data_vencimento).days
@@ -46,13 +52,13 @@ def pendencias_view(page, session):
                 ft.Column(
                     [
                         ft.Text(item.titulo or "Sem título", size=14, weight="bold"),
-                        ft.Text(f"{item.data_vencimento:%d/%m/%Y} · {quando}", size=12, color=ft.Colors.GREY_600),
+                        ft.Text(f"{item.data_vencimento:%d/%m/%Y} · {quando}", size=12, color=COR_TEXTO_SUAVE),
                     ],
                     spacing=1,
                     expand=True,
                 ),
                 ft.Text(formatar_moeda(item.valor), size=14, weight="bold"),
-                ft.IconButton(ft.Icons.CHEVRON_RIGHT, icon_color="grey", on_click=abrir, tooltip="Ver detalhes"),
+                ft.IconButton(ft.Icons.CHEVRON_RIGHT, icon_color=COR_ICONE_SUAVE, on_click=abrir, tooltip="Ver detalhes"),
             ],
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -61,13 +67,13 @@ def pendencias_view(page, session):
         """Lista com caixas de seleção e um botão para resolver as marcadas."""
         if not itens:
             return cartao(ft.Row([
-                ft.Icon(ft.Icons.CHECK_CIRCLE_OUTLINE, color=ft.Colors.GREEN_700),
-                ft.Text(vazio, size=13, color=ft.Colors.GREY_700, expand=True),
+                ft.Icon(ft.Icons.CHECK_CIRCLE_OUTLINE, color=COR_POSITIVO),
+                ft.Text(vazio, size=13, color=COR_TEXTO_SUAVE, expand=True),
             ]))
 
         # Chave = posição na lista: faturas agrupadas têm id 0.
         caixas = {n: ft.Checkbox(value=True) for n in range(len(itens))}
-        total = ft.Text("", size=12, color=ft.Colors.GREY_700)
+        total = ft.Text("", size=12, color=COR_TEXTO_SUAVE)
 
         def atualizar_total(e=None):
             marcados = [i for n, i in enumerate(itens) if caixas[n].value]
@@ -140,7 +146,7 @@ def pendencias_view(page, session):
                             ft.Text(s.titulo, size=14, weight="bold"),
                             ft.Text(
                                 f"{formatar_moeda(s.valor)} · último mês: {s.ultima_data:%m/%Y}",
-                                size=12, color=ft.Colors.GREY_600,
+                                size=12, color=COR_TEXTO_SUAVE,
                             ),
                         ],
                         spacing=1,

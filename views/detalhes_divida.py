@@ -6,7 +6,7 @@ from core.cartoes import rota_da_fatura
 from core.models import Cartao
 from core.rotas import destino_de_volta, sufixo_origem
 from core.utils import TIPO_RECEITA, formatar_moeda
-from views.tema import icone_da_categoria
+from views.tema import COR_DIVISOR, icone_da_categoria
 
 
 def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
@@ -37,7 +37,7 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
     texto_status = ft.Text(descrever_status(), size=16, weight="w500")
 
     def avisar_erro(mensagem):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=ft.Colors.RED))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE), bgcolor=ft.Colors.RED))
 
     async def excluir(escopo):
         page.pop_dialog()  # fecha a confirmação
@@ -163,7 +163,7 @@ def detalhes_view(page: ft.Page, session, produto_id: int, origem=None):
                 text_align=ft.TextAlign.CENTER,
             ),
             ft.Text(formatar_moeda(produto.preco), size=22, weight="bold", color=cor_tema),
-            ft.Divider(height=20, color=ft.Colors.GREY_200),
+            ft.Divider(height=20, color=COR_DIVISOR),
             ft.Column(
                 detalhes,
                 horizontal_alignment=ft.CrossAxisAlignment.START,

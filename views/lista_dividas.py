@@ -9,6 +9,7 @@ from core.mes import mes_atual
 from core.models import Produto
 from core.utils import TIPO_DESPESA, TIPO_RECEITA, formatar_moeda
 from views.seletor_mes import seletor_de_mes
+from views.tema import COR_CARTAO, COR_TEXTO_SUAVE, COR_POSITIVO, COR_NEGATIVO, COR_SOMBRA
 
 # Mês que está sendo olhado. Fica guardado aqui (e não dentro da função) para a lista
 # continuar no mesmo mês depois de abrir um lançamento (detalhes/editar) e voltar.
@@ -22,20 +23,20 @@ def lista_divida(page, session):
 
     divida_list = ft.ListView(expand=True, spacing=10, padding=10)
 
-    texto_info = ft.Text("", size=12, color=ft.Colors.GREY_600)
+    texto_info = ft.Text("", size=12, color=COR_TEXTO_SUAVE)
 
     # Filtro de tipo/situação ativo (combina com o mês). Guardado para a lista
     # continuar filtrada ao trocar de mês.
     estado = {"filtro": None, "nome": "Todas"}
 
     # ---------------- RESUMO DO MÊS ----------------
-    txt_receitas = ft.Text("", size=14, weight="bold", color=ft.Colors.GREEN_700)
-    txt_despesas = ft.Text("", size=14, weight="bold", color=ft.Colors.RED_700)
+    txt_receitas = ft.Text("", size=14, weight="bold", color=COR_POSITIVO)
+    txt_despesas = ft.Text("", size=14, weight="bold", color=COR_NEGATIVO)
     txt_resultado = ft.Text("", size=14, weight="bold")
 
     def bloco_resumo(rotulo, texto_valor):
         return ft.Column(
-            [ft.Text(rotulo, size=11, color=ft.Colors.GREY_600), texto_valor],
+            [ft.Text(rotulo, size=11, color=COR_TEXTO_SUAVE), texto_valor],
             spacing=2,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
         )
@@ -43,7 +44,7 @@ def lista_divida(page, session):
     resumo_mes = ft.Container(
         padding=10,
         border_radius=12,
-        bgcolor=ft.Colors.WHITE,
+        bgcolor=COR_CARTAO,
         content=ft.Row(
             [
                 bloco_resumo("Receitas", txt_receitas),
@@ -76,12 +77,12 @@ def lista_divida(page, session):
             content=criar_divida(produto),
             on_click=abrir_detalhes,
             ink=True,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=COR_CARTAO,
             padding=20,
             border_radius=15,
             shadow=ft.BoxShadow(
                 blur_radius=10,
-                color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+                color=COR_SOMBRA,
                 offset=ft.Offset(0, 4),
             ),
         )
@@ -114,7 +115,7 @@ def lista_divida(page, session):
                     content=ft.Text(
                         "Nenhuma transação neste mês"
                         + ("" if estado["filtro"] is None else " com este filtro"),
-                        color=ft.Colors.GREY_600,
+                        color=COR_TEXTO_SUAVE,
                     ),
                 )
             )
@@ -128,7 +129,7 @@ def lista_divida(page, session):
         txt_despesas.value = formatar_moeda(resumo.despesas_previstas)
         txt_resultado.value = formatar_moeda(resumo.resultado_previsto)
         txt_resultado.color = (
-            ft.Colors.GREEN_700 if resumo.resultado_previsto >= 0 else ft.Colors.RED_700
+            COR_POSITIVO if resumo.resultado_previsto >= 0 else COR_NEGATIVO
         )
 
         texto_info.value = f"{len(produtos)} transação(ões) · {estado['nome']}"

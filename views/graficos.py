@@ -19,17 +19,26 @@ from core.utils import (
 )
 from core.mes import NOMES_MESES
 from views.seletor_mes import seletor_de_mes
-from views.tema import cor_do_tipo, icone_da_categoria
+from views.tema import (
+    COR_CARTAO,
+    COR_DIVISOR,
+    COR_ICONE_SUAVE,
+    COR_SOMBRA,
+    COR_TEXTO,
+    COR_TEXTO_SUAVE,
+    COR_TRILHA,
+    cor_do_tipo,
+    icone_da_categoria,
+)
 
 
-# Paleta do app (a mesma das telas de gastos, home e cadastro): fundo claro,
-# cards brancos com sombra suave, vermelho para despesa e verde para receita.
+# Paleta do app (a mesma das telas de gastos, home e cadastro): vermelho para
+# despesa e verde para receita. Fundo, cards e textos vêm de views/tema.py e
+# mudam sozinhos no modo escuro.
 COR_DESPESA = ft.Colors.RED_ACCENT_700
 COR_RECEITA = ft.Colors.GREEN_700
-COR_CARD = ft.Colors.WHITE
-COR_TEXTO = ft.Colors.BLACK
-COR_TEXTO_SUAVE = ft.Colors.GREY_600
-COR_CHIP_INATIVO = ft.Colors.GREY_200
+COR_CARD = COR_CARTAO
+COR_CHIP_INATIVO = COR_TRILHA
 
 ALTURA_BARRAS = 180
 # Espaço em cima de cada barra para o total do mês.
@@ -44,7 +53,7 @@ def sombra_card():
     """Mesma sombra dos cards da lista de gastos."""
     return ft.BoxShadow(
         blur_radius=10,
-        color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+        color=COR_SOMBRA,
         offset=ft.Offset(0, 4),
     )
 
@@ -81,7 +90,7 @@ def criar_legenda(cor: str, texto: str):
     return ft.Row(
         controls=[
             ft.Container(width=10, height=10, bgcolor=cor, border_radius=5),
-            ft.Text(texto, size=12, color=ft.Colors.GREY_800, weight="w500"),
+            ft.Text(texto, size=12, color=COR_TEXTO, weight="w500"),
         ],
         spacing=6,
         tight=True,
@@ -350,7 +359,7 @@ def mostrar_graficos(page: ft.Page, session):
         return ft.Container(
             content=ft.Text(
                 texto,
-                color=ft.Colors.WHITE if selecionado else ft.Colors.GREY_800,
+                color=ft.Colors.WHITE if selecionado else COR_TEXTO,
                 weight="bold",
                 size=13,
             ),
@@ -656,7 +665,7 @@ def mostrar_graficos(page: ft.Page, session):
 
         # Linhas de grade (topo, metade e zero) atrás das barras, com a régua ao lado.
         def linha_grade():
-            return ft.Container(height=1, bgcolor=ft.Colors.GREY_200)
+            return ft.Container(height=1, bgcolor=COR_DIVISOR)
 
         grade = ft.Container(
             margin=ft.Margin.only(top=ALTURA_ROTULO + 2, left=34),
@@ -696,7 +705,7 @@ def mostrar_graficos(page: ft.Page, session):
                 titulo,
                 legenda,
                 barras,
-                ft.Divider(height=1, color=ft.Colors.GREY_200),
+                ft.Divider(height=1, color=COR_DIVISOR),
                 criar_detalhe_do_mes(dados, totais, mes_sel),
             ],
             spacing=12,
@@ -749,7 +758,7 @@ def mostrar_graficos(page: ft.Page, session):
                             ],
                             spacing=8,
                         ),
-                        ft.ProgressBar(value=fracao, color=cor, bgcolor=ft.Colors.GREY_200,
+                        ft.ProgressBar(value=fracao, color=cor, bgcolor=COR_TRILHA,
                                        bar_height=6, border_radius=3),
                     ],
                     spacing=4,
@@ -804,7 +813,7 @@ def mostrar_graficos(page: ft.Page, session):
                         ft.Icon(
                             ft.Icons.PIE_CHART_OUTLINE,
                             size=54,
-                            color=ft.Colors.GREY_400,
+                            color=COR_ICONE_SUAVE,
                         ),
                         ft.Text(
                             "Nenhum gasto encontrado para este mês.",
@@ -884,7 +893,7 @@ def mostrar_graficos(page: ft.Page, session):
                 ),
                 ft.Divider(
                     height=1,
-                    color=ft.Colors.with_opacity(0.1, ft.Colors.BLACK),
+                    color=COR_DIVISOR,
                 ),
                 ft.Column(controls=linhas_legenda, spacing=8),
             ],
@@ -1017,12 +1026,12 @@ def mostrar_graficos(page: ft.Page, session):
             for ano in anos_disponiveis
         ],
         on_select=trocar_ano,
-        bgcolor=ft.Colors.WHITE,
-        color=ft.Colors.BLACK,
-        border_color=ft.Colors.GREY_400,
+        bgcolor=COR_CARTAO,
+        color=COR_TEXTO,
+        border_color=COR_ICONE_SUAVE,
         focused_border_color=COR_DESPESA,
-        label_style=ft.TextStyle(color=ft.Colors.GREY_700),
-        text_style=ft.TextStyle(color=ft.Colors.BLACK),
+        label_style=ft.TextStyle(color=COR_TEXTO_SUAVE),
+        text_style=ft.TextStyle(color=COR_TEXTO),
     )
 
     # ============================================================

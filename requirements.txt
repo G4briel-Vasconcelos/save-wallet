@@ -1,3 +1,3 @@
-flet>=1.1,<2
-flet-charts>=1.1,<2
-sqlalchemy
+flet==1.1.4
+flet-charts==1.1.4
+sqlalchemy==2.1.9

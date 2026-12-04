@@ -11,3 +11,4 @@ test_wallet.db
 env/
 .flet/
 backups/
+build/

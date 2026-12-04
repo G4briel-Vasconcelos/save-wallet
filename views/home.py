@@ -1,5 +1,5 @@
 """
-Tela inicial. Segue o mesmo visual das outras telas (fundo claro, cards brancos
+Tela inicial. Segue o mesmo visual das outras telas (fundo claro ou escuro, cards
 com sombra, barra vermelha no topo) e responde, de cima para baixo:
 
   1. Quanto tenho?            -> saldo em conta (extrato e ajuste)
@@ -19,12 +19,21 @@ from core import metas as m
 from core.cartoes import rota_do_lancamento
 from core.utils import formatar_moeda
 from views.comum import COR_TEMA, cartao, titulo_secao
-from views.tema import cor_do_tipo, icone_da_categoria
+from views.tema import (
+    COR_DIVISOR,
+    COR_ICONE_SUAVE,
+    COR_NEGATIVO,
+    COR_POSITIVO,
+    COR_TEXTO_SUAVE,
+    COR_TRILHA,
+    cor_do_tipo,
+    icone_da_categoria,
+)
 
-COR_OK = ft.Colors.GREEN_700
+COR_OK = COR_POSITIVO
 COR_ATENCAO = ft.Colors.AMBER_800
-COR_RUIM = ft.Colors.RED_700
-COR_SUAVE = ft.Colors.GREY_600
+COR_RUIM = COR_NEGATIVO
+COR_SUAVE = COR_TEXTO_SUAVE
 
 # Quantas contas aparecem na seção "Precisa da sua atenção" antes do "Ver todas".
 ITENS_NA_ATENCAO = 3
@@ -76,7 +85,7 @@ def home_view(page, session):
     estado = {"saldo": painel.saldo}
 
     def avisar(mensagem, cor=None):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     def ir_para(rota):
         async def navegar(e):
@@ -112,7 +121,7 @@ def home_view(page, session):
 
         page.pop_dialog()
         atualizar_numeros()
-        avisar("Saldo ajustado!", COR_OK)
+        avisar("Saldo ajustado!", ft.Colors.GREEN_700)
 
     dialogo_ajuste = ft.AlertDialog(
         modal=True,
@@ -180,7 +189,7 @@ def home_view(page, session):
     valor_disp = ft.Text("", size=26, weight="bold")
     detalhe_disp = ft.Text("", size=13, weight="bold")
     conta_disp = ft.Text("", size=12, color=COR_SUAVE)
-    barra_disp = ft.ProgressBar(value=0, bgcolor=ft.Colors.GREY_200, bar_height=8, border_radius=4)
+    barra_disp = ft.ProgressBar(value=0, bgcolor=COR_TRILHA, bar_height=8, border_radius=4)
 
     card_disp = cartao(
         ft.Column(
@@ -252,7 +261,7 @@ def home_view(page, session):
                             expand=True,
                         ),
                         ft.Text(formatar_moeda(item.valor), size=14, weight="bold"),
-                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=ft.Colors.GREY_400),
+                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=COR_ICONE_SUAVE),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -275,7 +284,7 @@ def home_view(page, session):
                     [
                         ft.Container(
                             content=ft.Icon(ft.Icons.PAYMENTS, color=ft.Colors.WHITE, size=18),
-                            bgcolor=COR_OK,
+                            bgcolor=ft.Colors.GREEN_700,
                             padding=8,
                             border_radius=8,
                         ),
@@ -291,7 +300,7 @@ def home_view(page, session):
                             spacing=1,
                             expand=True,
                         ),
-                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=ft.Colors.GREY_400),
+                        ft.Icon(ft.Icons.CHEVRON_RIGHT, color=COR_ICONE_SUAVE),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -364,7 +373,7 @@ def home_view(page, session):
             ft.Column(
                 [
                     cabecalho,
-                    ft.Divider(height=1, color=ft.Colors.GREY_200),
+                    ft.Divider(height=1, color=COR_DIVISOR),
                     *linhas,
                     ft.Container(
                         alignment=ft.Alignment.CENTER_RIGHT,

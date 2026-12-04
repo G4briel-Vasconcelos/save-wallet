@@ -84,7 +84,8 @@ def session():
     s.close()
 
 
-def test_fluxo_de_meta_no_banco(session):
+def test_fluxo_de_meta_no_banco(session, congelar_hoje):
+    congelar_hoje(HOJE)
     session.add_all([
         Produto(titulo="Salário", preco=5000, tipo="Receita", pago=True, data_vencimento=date(2026, 12, 1)),
         Produto(titulo="Aluguel", preco=1500, tipo="Despesa", sub_categoria="Essencial", pago=True,

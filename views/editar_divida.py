@@ -7,7 +7,7 @@ from core.models import Cartao, Produto
 from core.rotas import sufixo_origem
 from core.servicos import ErroDeValidacao, ler_valor_positivo
 from core.utils import CATEGORIAS_DESPESA, CATEGORIAS_RECEITA, TIPO_RECEITA, formatar_moeda
-from views.tema import icone_da_categoria
+from views.tema import COR_CARTAO, COR_SOMBRA, COR_TEXTO, icone_da_categoria
 
 
 def editar_view(page: ft.Page, session, produto_id: int, origem=None):
@@ -37,13 +37,13 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
     }
 
     def avisar(mensagem, cor=None):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     def estilizar_campo(titulo, componente):
         return ft.Container(
             content=ft.Row(
                 [
-                    ft.Text(titulo, size=18, color=ft.Colors.BLACK, weight="bold", expand=True),
+                    ft.Text(titulo, size=18, color=COR_TEXTO, weight="bold", expand=True),
                     ft.Container(
                         content=componente,
                         expand=True,
@@ -51,12 +51,12 @@ def editar_view(page: ft.Page, session, produto_id: int, origem=None):
                     ),
                 ]
             ),
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=COR_CARTAO,
             padding=20,
             border_radius=15,
             shadow=ft.BoxShadow(
                 blur_radius=10,
-                color=ft.Colors.with_opacity(0.05, ft.Colors.BLACK),
+                color=COR_SOMBRA,
                 offset=ft.Offset(0, 4),
             ),
         )

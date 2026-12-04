@@ -8,12 +8,13 @@ from core import cartoes as c
 from core.servicos import ErroDeValidacao, ler_valor_positivo
 from core.utils import formatar_moeda
 from views.comum import cartao as card, tela_com_voltar, titulo_secao
+from views.tema import COR_TEXTO_SUAVE, COR_TRILHA, COR_POSITIVO, COR_NEGATIVO
 
 SITUACOES = {
     c.SITUACAO_ABERTA: ("Aberta", ft.Colors.BLUE_700),
     c.SITUACAO_FECHADA: ("Fechada", ft.Colors.AMBER_800),
-    c.SITUACAO_VENCIDA: ("Vencida", ft.Colors.RED_700),
-    c.SITUACAO_PAGA: ("Paga", ft.Colors.GREY_600),
+    c.SITUACAO_VENCIDA: ("Vencida", COR_NEGATIVO),
+    c.SITUACAO_PAGA: ("Paga", COR_TEXTO_SUAVE),
 }
 
 
@@ -22,7 +23,7 @@ def cartoes_view(page, session):
     raiz = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def avisar(mensagem, cor=ft.Colors.GREEN_700):
-        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem), bgcolor=cor))
+        page.show_dialog(ft.SnackBar(content=ft.Text(mensagem, color=ft.Colors.WHITE if cor else None), bgcolor=cor))
 
     # ---------------- FORMULÁRIO (novo / editar) ----------------
     def abrir_formulario(cartao=None):
@@ -35,7 +36,7 @@ def cartoes_view(page, session):
             label="Limite (opcional)", hint_text="Ex.: 5.000,00",
             value=formatar_moeda(cartao.limite).replace("R$ ", "") if cartao and cartao.limite else "",
         )
-        erro = ft.Text("", color=ft.Colors.RED_700, size=12)
+        erro = ft.Text("", color=COR_NEGATIVO, size=12)
 
         def salvar(e):
             try:
@@ -60,7 +61,7 @@ def cartoes_view(page, session):
                 page.pop_dialog()
                 avisar("Cartão arquivado. As compras antigas continuam no app.")
                 montar()
-            acoes.insert(0, ft.TextButton(content=ft.Text("Arquivar", color=ft.Colors.RED_700), on_click=arquivar))
+            acoes.insert(0, ft.TextButton(content=ft.Text("Arquivar", color=COR_NEGATIVO), on_click=arquivar))
 
         page.show_dialog(ft.AlertDialog(
             modal=True,
@@ -70,7 +71,7 @@ def cartoes_view(page, session):
                     nome,
                     ft.Row([fecha, vence], spacing=10),
                     ft.Text("Compras a partir do dia do fechamento vão para a fatura do mês seguinte.",
-                            size=12, color=ft.Colors.GREY_600),
+                            size=12, color=COR_TEXTO_SUAVE),
                     limite,
                     erro,
                 ],
@@ -102,7 +103,7 @@ def cartoes_view(page, session):
                         [
                             ft.Text(cartao.nome, size=16, weight="bold"),
                             ft.Text(f"Fecha dia {cartao.dia_fechamento} · vence dia {cartao.dia_vencimento}",
-                                    size=12, color=ft.Colors.GREY_600),
+                                    size=12, color=COR_TEXTO_SUAVE),
                         ],
                         spacing=1,
                         expand=True,
@@ -120,19 +121,19 @@ def cartoes_view(page, session):
                 size=13, weight="bold", color=cor,
             ))
         else:
-            linhas.append(ft.Text("Nenhuma fatura em aberto.", size=13, color=ft.Colors.GREY_600))
+            linhas.append(ft.Text("Nenhuma fatura em aberto.", size=13, color=COR_TEXTO_SUAVE))
 
         if atual and atual is not a_pagar:
             linhas.append(ft.Text(
                 f"Compras de hoje caem na fatura de {atual.vencimento:%d/%m}",
-                size=12, color=ft.Colors.GREY_600,
+                size=12, color=COR_TEXTO_SUAVE,
             ))
 
         if cartao.limite:
             fracao = float(usado / cartao.limite) if cartao.limite else 0
-            cor = ft.Colors.RED_700 if fracao > 0.9 else ft.Colors.AMBER_800 if fracao > 0.7 else ft.Colors.GREEN_700
+            cor = COR_NEGATIVO if fracao > 0.9 else ft.Colors.AMBER_800 if fracao > 0.7 else COR_POSITIVO
             linhas += [
-                ft.ProgressBar(value=min(fracao, 1.0), color=cor, bgcolor=ft.Colors.GREY_200,
+                ft.ProgressBar(value=min(fracao, 1.0), color=cor, bgcolor=COR_TRILHA,
                                bar_height=8, border_radius=4),
                 ft.Text(f"Limite usado {formatar_moeda(usado)} de {formatar_moeda(cartao.limite)} · "
                         f"livre {formatar_moeda(max(cartao.limite - usado, 0))}", size=12),
@@ -156,7 +157,7 @@ def cartoes_view(page, session):
                 titulo_secao("Nenhum cartão cadastrado"),
                 ft.Text("Cadastre seu cartão com os dias de fechamento e vencimento. Depois, ao lançar "
                         "uma despesa, escolha o cartão: a compra cai na fatura certa e só sai do saldo "
-                        "quando você pagar a fatura.", size=13, color=ft.Colors.GREY_700),
+                        "quando você pagar a fatura.", size=13, color=COR_TEXTO_SUAVE),
             ])))
         raiz.controls += [card_do_cartao(x) for x in cartoes]
         page.update()
